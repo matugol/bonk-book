@@ -1315,9 +1315,6 @@ internal sealed class NativeStatsMenu
         var body = UiKit.Rect("Body", root).Fill();
         _lobbyBody = body.gameObject;
 
-        var hint = UiKit.Text(body, "Hint", "Rows knocked out columns", t.Row.With(color: t.Muted, size: 20f, style: FontStyles.Normal), TextAlignmentOptions.Left, 12f);
-        hint.rectTransform.At(38f, ControlsY, 520f, 40f);
-
         // Cell content (KOs | Elims | Both) and shading toggle, right-aligned. Parented to the panel itself, exactly
         // like the range buttons (buttons inside Lobby/Body never received pointer events in game); shown/hidden
         // with the lobby body by SetLobbyControls, the lobby rebuild only restyles them.

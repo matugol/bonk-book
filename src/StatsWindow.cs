@@ -304,7 +304,6 @@ public class StatsWindow
         }
 
         GUILayout.BeginHorizontal();
-        GUILayout.Label("Rows knocked out columns", st.Muted);
         GUILayout.FlexibleSpace();
         StatsModel.Cells = (CellMode)GUILayout.Toolbar((int)StatsModel.Cells, StatsModel.CellModeNames, st.Tab, GUILayout.Width(180), GUILayout.Height(22));
         bool shading = GUILayout.Toggle(_gridShading.Value, " Shading", st.Toggle);
