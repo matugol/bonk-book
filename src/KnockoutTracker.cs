@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using BepInEx;
+using BepInEx.Configuration;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -335,6 +336,9 @@ public class KnockoutTracker
     private int _lastTrimDrop;              // items dropped by the last trimmed cloud copy (starting guess next time)
     /// <summary>LastSavedUtc of the local file as loaded (MinValue = none). Saves before the cloud sync don't move it.</summary>
     private DateTime _localSavedUtc = DateTime.MinValue;
+    /// <summary>[Storage] CloudSyncedHere: this PC has synced with Steam Cloud before (see <see cref="ReconcileCloud"/>).</summary>
+    private readonly ConfigEntry<bool>? _cloudSyncedHere;
+    private bool _localFileAtLoad;
     private float _lastPollTime;
     private bool _matchCounted;
     private bool _holePlayed; // this hole was added to Holes Played (not the driving range)
@@ -349,10 +353,11 @@ public class KnockoutTracker
     /// <summary>Recent events (kind, direction+keys, time) for the duplicate filter.</summary>
     private readonly List<(EventKind Kind, string Key, float Time)> _recent = new();
 
-    public KnockoutTracker(string savePath, SteamCloud? cloud = null)
+    public KnockoutTracker(string savePath, SteamCloud? cloud = null, ConfigEntry<bool>? cloudSyncedHere = null)
     {
         SavePath = savePath;
         _cloud = cloud;
+        _cloudSyncedHere = cloudSyncedHere;
         PlayerIdentity.KeyUpgraded += OnKeyUpgraded;
         PlayerIdentity.SteamIdLearned += OnSteamIdLearned;
     }
@@ -990,25 +995,14 @@ public class KnockoutTracker
         if (_cloudPending != null) FlushCloud(force: false);
     }
 
-    public void ResetAllTime()
-    {
-        BackupLocal("before resetting all-time stats");
-        var aliases = AllTime.SteamIdByPuid; // identity info, not stats: keep it
-        AllTime = new PersistedStats { SteamIdByPuid = aliases };
-        _localSavedUtc = DateTime.UtcNow; // an explicit reset is the newest state, even before the cloud sync
-        PlayerIdentity.AttachAliasMap(AllTime.SteamIdByPuid);
-        MarkDirty();
-        Save();
-        Plugin.Log.LogInfo("All-time stats reset.");
-    }
-
     // ---------------------------------------------------------------- persistence
 
     public void Load()
     {
         try
         {
-            if (!File.Exists(SavePath)) return;
+            _localFileAtLoad = File.Exists(SavePath);
+            if (!_localFileAtLoad) return;
 
             var loaded = ParseStats(File.ReadAllText(SavePath), out int version, out string? error, out _);
             if (loaded == null)
@@ -1103,6 +1097,9 @@ public class KnockoutTracker
     /// <summary>
     /// Once Steam is up: compare the cloud copy with the local file as it was loaded and keep the newer one. Events
     /// recorded this launch before the sync (normally none) are added on top when the cloud copy wins.
+    /// Exception: a missing stats file on a PC that has synced before ([Storage] CloudSyncedHere) was deleted on
+    /// purpose, which is how stats are reset: the cloud copy is saved as a local backup and replaced by the fresh
+    /// stats. A PC that never synced (new PC, wiped config) restores the cloud copy instead.
     /// </summary>
     private void ReconcileCloud()
     {
@@ -1135,6 +1132,15 @@ public class KnockoutTracker
                 }
                 Plugin.Log.LogWarning($"Steam Cloud: the cloud copy is unusable ({error}); it will be replaced by the local stats.");
                 if (File.Exists(SavePath)) Save();
+                return;
+            }
+
+            if (!_localFileAtLoad && _cloudSyncedHere is { Value: true })
+            {
+                var saved = WriteBackup(text, "the Steam Cloud copy, before replacing it after the stats file was deleted");
+                Plugin.Log.LogInfo("Steam Cloud: the stats file was deleted on this PC after it had synced before, so all-time stats start " +
+                                   "fresh and the cloud copy is replaced" + (saved != null ? $" (the old cloud copy is kept as {saved})." : "."));
+                Save();
                 return;
             }
 
@@ -1175,6 +1181,22 @@ public class KnockoutTracker
         catch (Exception e)
         {
             Plugin.Log.LogWarning($"Steam Cloud: sync failed ({e.GetType().Name}: {e.Message}); carrying on with the local stats.");
+        }
+        finally
+        {
+            MarkSyncedHere();
+        }
+    }
+
+    private void MarkSyncedHere()
+    {
+        try
+        {
+            if (_cloud != null && _cloud.IsReady && _cloudSyncedHere is { Value: false }) _cloudSyncedHere.Value = true;
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogDebug($"Could not store [Storage] CloudSyncedHere: {e.Message}");
         }
     }
 
@@ -1316,7 +1338,7 @@ public class KnockoutTracker
 
     /// <summary>
     /// Copy (or move) the stats file to "&lt;file&gt;.yyyyMMdd-HHmmss.bak" before anything other than a normal save
-    /// overwrites it (cloud copy wins, reset, schema upgrade, unreadable file), then keep only the newest
+    /// overwrites it (cloud copy wins, schema upgrade, unreadable file), then keep only the newest
     /// <see cref="BackupsKept"/> of these. Returns the backup path, or null (no file / failed; logged).
     /// </summary>
     private string? BackupLocal(string why, bool move = false)
@@ -1324,9 +1346,7 @@ public class KnockoutTracker
         try
         {
             if (!File.Exists(SavePath)) return null;
-            string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-            string backup = $"{SavePath}.{stamp}.bak";
-            for (int i = 2; File.Exists(backup); i++) backup = $"{SavePath}.{stamp}-{i}.bak";
+            string backup = NewBackupPath();
             if (move) File.Move(SavePath, backup);
             else File.Copy(SavePath, backup);
             Plugin.Log.LogInfo($"Backed up the stats file ({why}): {backup}");
@@ -1336,6 +1356,32 @@ public class KnockoutTracker
         catch (Exception e)
         {
             Plugin.Log.LogWarning($"Could not back up the stats file ({why}): {e.GetType().Name}: {e.Message}");
+            return null;
+        }
+    }
+
+    private string NewBackupPath()
+    {
+        string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+        string backup = $"{SavePath}.{stamp}.bak";
+        for (int i = 2; File.Exists(backup); i++) backup = $"{SavePath}.{stamp}-{i}.bak";
+        return backup;
+    }
+
+    /// <summary>Write <paramref name="json"/> as a timestamped backup (same naming and pruning as <see cref="BackupLocal"/>).</summary>
+    private string? WriteBackup(string json, string why)
+    {
+        try
+        {
+            string backup = NewBackupPath();
+            File.WriteAllText(backup, json);
+            Plugin.Log.LogInfo($"Backed up {why}: {backup}");
+            PruneBackups();
+            return backup;
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogWarning($"Could not back up {why}: {e.GetType().Name}: {e.Message}");
             return null;
         }
     }

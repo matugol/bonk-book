@@ -110,9 +110,13 @@ public class Plugin : BaseUnityPlugin
                            "Ctrl+F7 = sample lobby, 3/6/8 players in turn (Ctrl+Shift+F7 = big numbers, Ctrl+Alt+F7 = 16 players), Ctrl+F6 = screenshot.");
         }
 
+        var cloudSyncedHere = Config.Bind("Storage", "CloudSyncedHere", false,
+            "Internal, set automatically: this PC has synced its stats with Steam Cloud. While true, a missing stats file " +
+            "means you deleted it to reset your stats: the cloud copy is then replaced (and kept as a local .bak) instead " +
+            "of being restored. On a new PC (false) the cloud copy is restored.");
         var cloud = new SteamCloud(!DebugMode && steamCloud.Value,
             DebugMode ? "debug mode: the debug stats file stays local" : "[Storage] SteamCloud = false");
-        Tracker = new KnockoutTracker(statsPath, cloud);
+        Tracker = new KnockoutTracker(statsPath, cloud, DebugMode ? null : cloudSyncedHere);
         Tracker.Load();
 
         _harmony = new Harmony(MyPluginInfo.PLUGIN_GUID);

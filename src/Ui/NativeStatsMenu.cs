@@ -33,9 +33,14 @@ internal sealed class NativeStatsMenu
     private const float ScrollbarW = 22f;
     private const float RowH = 48f, SmallRowH = 44f;
     private const float FooterH = 70f;
-    private const float TabCoveredFraction = 0.4f; // share of each tab's height hidden behind the panel's top edge
+    /// <summary>
+    /// Visible part of each tab (tab top to the panel's top edge) as a share of the tab's width; the rest sits behind
+    /// the panel. From a screenshot of the game's Match Setup menu: the 560 px wide "Match Setup" tab shows 113 px.
+    /// </summary>
+    private const float TabVisibleToWidth = 0.20f;
+    /// <summary>Gap between adjacent tabs as a share of the tab width (Match Setup menu: about 25 px per 560 px tab).</summary>
+    private const float TabGapToWidth = 25f / 560f;
     private const float FadeInSeconds = 0.12f, FadeOutSeconds = 0.08f;
-    private const float ResetConfirmSeconds = 5f;
     private const float LobbyCheckSeconds = 1f;
     private const int SortingOrder = 30000;
 
@@ -60,12 +65,14 @@ internal sealed class NativeStatsMenu
     private const float MatrixBottom = PanelH - FooterH - 8f;
     private const float MatrixRowsMaxH = MatrixBottom - MatrixY;
     private const float CellPadX = 6f; // text inset inside each grid cell, left and right
-    private const float GridRowMin = 34f, GridRowMax = 96f, GridCellMin = 64f, GridCellMax = 180f; // 16 players fit unscrolled
+    private const float GridRowMin = 34f, GridCellMin = 64f; // 16 players still fit unscrolled
     /// <summary>
-    /// 2-5 players: rows, cells, avatars and fonts grow up to this factor of the 6-player size (93 px rows, 180 px
-    /// cells at the 1080p reference => about 107 / 207 px), then the grid just stays centred. Tune here.
+    /// Largest Lobby grid row height / cell width (1080p reference). Every lobby uses these unless its players don't
+    /// fit, then rows/cells shrink (down to GridRowMin / GridCellMin). Tune here.
     /// </summary>
-    private const float SmallGridGrowMax = 1.15f;
+    private const float GridRowMax = 75f, GridCellMax = 145f;
+    /// <summary>Fonts and avatars at the max size, relative to the earlier 93 px rows they were designed for (~0.81).</summary>
+    private const float GridContentScale = GridRowMax / 93f;
 
     // Tabs by logical index (StatsModel.TabLobby / TabRivals); left to right as listed. Colours follow the position.
     private static readonly string[] TabNames = { "Lobby", "Rivals" };
@@ -93,7 +100,6 @@ internal sealed class NativeStatsMenu
     private float _anim;
 
     // state (tab, range, sort, cell mode and search live in StatsModel, shared with the simple window)
-    private float _resetArmedUntil;
     private bool _dirty = true;
     private int _shownVersion = -1;
     private bool _shownInMatch;
@@ -181,8 +187,6 @@ internal sealed class NativeStatsMenu
     private int _hoverR = -1, _hoverC = -1;
 
     private TMP_Text _footer = null!;
-    private GameObject _resetButton = null!;
-    private TMP_Text _resetLabel = null!;
 
     // data scratch
     private readonly List<StatsModel.LobbyPlayer> _lobby = new();
@@ -210,7 +214,6 @@ internal sealed class NativeStatsMenu
 
         _visible = true;
         _dirty = true;
-        _resetArmedUntil = 0f;
         _lobbyCheckAt = 0f;
         _root!.SetActive(true);
         _group.blocksRaycasts = true;
@@ -224,7 +227,6 @@ internal sealed class NativeStatsMenu
     {
         if (!_visible) return;
         _visible = false;
-        _resetArmedUntil = 0f;
         if (_root != null)
         {
             _group.blocksRaycasts = false;
@@ -341,12 +343,6 @@ internal sealed class NativeStatsMenu
         }
         if (StatsModel.InMatch != _shownInMatch) _dirty = true; // "This match" became (un)available
         if (_dirty || Plugin.Tracker.Version != _shownVersion) Refresh();
-
-        if (_resetArmedUntil > 0f && now >= _resetArmedUntil)
-        {
-            _resetArmedUntil = 0f;
-            UpdateFooter();
-        }
     }
 
     /// <summary>Fallback input, after the EventSystem had its chance this frame (Runner.LateUpdate).</summary>
@@ -1063,13 +1059,13 @@ internal sealed class NativeStatsMenu
             rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
             rt.pivot = new Vector2(0.5f, 0.5f);
             rt.sizeDelta = size;
-            // Tabs stick out above the panel; the panel (built after, so drawn on top) covers their lower ~40%,
-            // like the Match Setup / Courses / Rules tabs of the match setup menu.
-            float covered = Mathf.Clamp(size.y * TabCoveredFraction, 14f, size.y - 30f);
+            // Tabs stick out above the panel by TabVisibleToWidth x their width, like the Match Setup / Courses /
+            // Rules tabs of the game's match setup menu; the panel (built after, so drawn on top) hides the rest.
+            float covered = Mathf.Max(0f, size.y - Mathf.Round(size.x * TabVisibleToWidth));
             tab.BasePos = new Vector2(x + size.x / 2f, -(PanelY - size.y / 2f + covered));
             rt.anchoredPosition = tab.BasePos;
             CentreTabLabel(tab.Label, rt, covered);
-            x += size.x + 6f;
+            x += size.x + Mathf.Round(size.x * TabGapToWidth);
 
             Hook(button, () => SelectTab(index));
             built[index] = tab;
@@ -1180,11 +1176,7 @@ internal sealed class NativeStatsMenu
             var range = (StatsRange)i;
             var b = SmallButton(panel, StatsModel.RangeNames[i], RangeX0 + i * (RangeW + 8f), RangeY, RangeW, 46f, () =>
             {
-                if (StatsModel.Pick(range))
-                {
-                    _resetArmedUntil = 0f;
-                    _dirty = true;
-                }
+                if (StatsModel.Pick(range)) _dirty = true;
             });
             _rangeButtons.Add((b.Bg, b.Label));
         }
@@ -1370,24 +1362,7 @@ internal sealed class NativeStatsMenu
     {
         var t = _theme;
         _footer = UiKit.Text(panel, "Footer", "", t.Row.With(color: t.Muted, size: 22f, style: FontStyles.Normal), TextAlignmentOptions.Left, 12f);
-        _footer.rectTransform.At(36f, PanelH - FooterH + 10f, 980f, 50f);
-
-        var bg = UiKit.Image(panel, "Reset", new SpriteStyle(UiKit.RoundedSprite, t.TabColors[1]), raycast: true);
-        bg.rectTransform.At(RightW - 36f - 330f, PanelH - FooterH + 8f, 330f, 52f);
-        _resetLabel = UiKit.Text(bg.transform, "Label", "Reset all-time stats", t.TabLabel.With(color: Color.white, size: 24f), TextAlignmentOptions.Center, 12f);
-        _resetLabel.rectTransform.Fill(12f, 0f, 12f, 0f);
-        _resetButton = bg.gameObject;
-        Hook(UiKit.Button(bg.gameObject, bg, () => { }), () =>
-        {
-            float now = Time.realtimeSinceStartup;
-            if (now < _resetArmedUntil)
-            {
-                _resetArmedUntil = 0f;
-                Plugin.Tracker.ResetAllTime();
-            }
-            else _resetArmedUntil = now + ResetConfirmSeconds;
-            UpdateFooter();
-        });
+        _footer.rectTransform.At(36f, PanelH - FooterH + 10f, RightW - 72f, 50f);
     }
 
     // ---- scroll view
@@ -1452,7 +1427,6 @@ internal sealed class NativeStatsMenu
     {
         if (StatsModel.Tab == tab) return;
         StatsModel.Tab = tab;
-        _resetArmedUntil = 0f;
         _dirty = true;
     }
 
@@ -1588,10 +1562,6 @@ internal sealed class NativeStatsMenu
         sb.Append($"Knockout Stats {MyPluginInfo.PLUGIN_VERSION}   -   {Plugin.ToggleKeyName} or Esc to close");
         if (Plugin.DebugMode) sb.Append($"   <color={UiKit.Hex(_theme.Received)}><b>[DEBUG MODE]</b></color>");
         _footer.text = sb.ToString();
-
-        _resetButton.SetActive(StatsModel.Range == StatsRange.AllTime);
-        bool armed = Time.realtimeSinceStartup < _resetArmedUntil;
-        _resetLabel.text = armed ? "Click again to confirm" : "Reset all-time stats";
     }
 
     private string SortArrow(bool sorted, bool desc) => sorted ? " " + (desc ? Glyph('▼', "v") : Glyph('▲', "^")) : "";
@@ -1799,24 +1769,13 @@ internal sealed class NativeStatsMenu
     private void BuildGrid(StatsView view, int n, bool shading)
     {
         var t = _theme;
-        // Size to the lobby: rows, cells, name column and fonts shrink as the lobby grows; up to 16 players fit
-        // without scrolling (rows only scroll from 17, as a last resort). The block (header + rows) is centred
-        // in the space between the controls and the footer.
+        // Every lobby uses the max row/cell size (GridRowMax / GridCellMax) unless its players don't fit; then
+        // rows, cells, the name column and fonts shrink, so up to 16 players fit without scrolling (rows only scroll
+        // from 17, as a last resort). The block (header + rows) is centred in the space between the controls and the
+        // footer.
         float rowH = Mathf.Clamp(Mathf.Floor(MatrixRowsMaxH / n), GridRowMin, GridRowMax);
         float nameW = Mathf.Round(Mathf.Lerp(MatrixNameW, 230f, Mathf.InverseLerp(8f, 16f, n)));
         float cellW = Mathf.Clamp(Mathf.Floor((RightW - ScrollbarW - 60f - nameW) / n), GridCellMin, GridCellMax);
-        // Small lobbies (2-5): rows, cells, avatars and fonts grow together from the 6-player size, up to
-        // SmallGridGrowMax, as far as the (unchanged) panel allows. 6+ players are not affected.
-        float grow = 1f;
-        if (n <= 5)
-        {
-            float cellsW = RightW - ScrollbarW - 60f - nameW;
-            float row6 = Mathf.Clamp(Mathf.Floor(MatrixRowsMaxH / 6f), GridRowMin, GridRowMax);
-            float cell6 = Mathf.Clamp(Mathf.Floor(cellsW / 6f), GridCellMin, GridCellMax);
-            grow = Mathf.Clamp(Mathf.Min(MatrixRowsMaxH / (n * row6), cellsW / (n * cell6)), 1f, SmallGridGrowMax);
-            rowH = Mathf.Min(Mathf.Round(row6 * grow), Mathf.Floor(MatrixRowsMaxH / n));
-            cellW = Mathf.Min(Mathf.Round(cell6 * grow), Mathf.Floor(cellsW / n));
-        }
         float gridW = nameW + n * cellW + 12f;
         float rowsH = Mathf.Min(n * rowH, MatrixRowsMaxH);
         float x0 = Mathf.Max(0f, Mathf.Floor((RightW - gridW - ScrollbarW) / 2f));
@@ -1838,7 +1797,8 @@ internal sealed class NativeStatsMenu
             head.rectTransform.At(x + 3f, 0f, cellW - 6f, MatrixHeaderH - 2f);
             head.enabled = false;
             _colHeads.Add(head);
-            Avatar(_matrixHeader, p.Icon, x + (cellW - 64f) / 2f, 0f, 64f, 44f);
+            float headAvatarW = Mathf.Round(64f * GridContentScale), headAvatarH = Mathf.Round(44f * GridContentScale);
+            Avatar(_matrixHeader, p.Icon, x + (cellW - headAvatarW) / 2f, 44f - headAvatarH, headAvatarW, headAvatarH);
             var label = UiKit.Text(_matrixHeader, "Name", Escape(p.Name), t.ColumnHeader.With(size: Mathf.Min(22f, t.ColumnHeader.Size)),
                 TextAlignmentOptions.Center, 11f);
             label.rectTransform.At(x + 2f, 44f, cellW - 4f, 30f);
@@ -1856,12 +1816,12 @@ internal sealed class NativeStatsMenu
             max = Mathf.Max(max, StatsModel.HeatValue(kos[r, c], elims[r, c]));
         }
 
-        float avatarH = Mathf.Min(rowH - 4f, 60f * grow);
+        float avatarH = Mathf.Min(rowH - 4f, 60f * GridContentScale);
         float avatarW = 64f * avatarH / 44f;
         float nameX = 24f + avatarW + 8f;
         // auto-size (min 8) shrinks further for long values
-        float numberSize = t.Number.Size * (grow > 1f ? 1.3f * grow : Mathf.Clamp(rowH / 48f, 0.75f, 1.3f));
-        var nameStyle = grow > 1f ? t.Row.With(size: t.Row.Size * Mathf.Min(grow, 1.25f)) : t.Row;
+        float numberSize = t.Number.Size * Mathf.Clamp(rowH / 48f, 0.75f, 1.3f * GridContentScale);
+        var nameStyle = t.Row.With(size: t.Row.Size * GridContentScale);
         _gridRings = new Image?[n, n];
         for (int r = 0; r < n; r++)
         {

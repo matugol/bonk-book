@@ -18,7 +18,6 @@ public class StatsWindow
     private const float Width = 680f;
     private const float MinHeight = 420f;
     private const float RivalColumnWidth = 64f;
-    private const float ResetConfirmSeconds = 5f;
     private const float LobbyRefreshSeconds = 1f;
     private const int ShortNameLength = 7;
 
@@ -33,7 +32,6 @@ public class StatsWindow
 
     private readonly ConfigEntry<bool> _gridShading;
     private Vector2 _scroll;
-    private float _resetArmedUntil;
 
     // Rivals tab
     private List<StatsModel.RivalRow> _rivals = new();
@@ -69,7 +67,6 @@ public class StatsWindow
         {
             if (_visible == value) return;
             _visible = value;
-            _resetArmedUntil = 0f;
             if (!value) FlushPosition();
         }
     }
@@ -163,22 +160,6 @@ public class StatsWindow
         GUILayout.Space(6);
         GUILayout.BeginHorizontal();
         GUILayout.Label($"{Plugin.ToggleKeyName} to close", st.Muted, GUILayout.ExpandWidth(true));
-        if (range == StatsRange.AllTime)
-        {
-            bool armed = Time.realtimeSinceStartup < _resetArmedUntil;
-            if (GUILayout.Button(armed ? "Click again to confirm reset" : "Reset all-time stats", st.Button, GUILayout.Width(220), GUILayout.Height(24)))
-            {
-                if (armed)
-                {
-                    _resetArmedUntil = 0f;
-                    tracker.ResetAllTime();
-                }
-                else
-                {
-                    _resetArmedUntil = Time.realtimeSinceStartup + ResetConfirmSeconds;
-                }
-            }
-        }
         GUILayout.EndHorizontal();
 
         GUI.DragWindow(new Rect(0, 0, 10000, 24));
