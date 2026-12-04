@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>KnockoutStats</AssemblyName>
     <RootNamespace>KnockoutStats</RootNamespace>
-    <Version>0.5.2</Version>
+    <Version>0.5.3</Version>
 
     <!-- Consumed by BepInEx.PluginInfoProps to generate the MyPluginInfo class. -->
     <BepInExPluginGuid>com.matias.sbg.knockoutstats</BepInExPluginGuid>
@@ -60,6 +60,8 @@
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(ManagedDir)UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(ManagedDir)UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(ManagedDir)UnityEngine.TextRenderingModule.dll</HintPath><Private>false</Private></Reference>
+    <!-- Glyph / face metrics (Rivals card tally alignment). -->
+    <Reference Include="UnityEngine.TextCoreFontEngineModule"><HintPath>$(ManagedDir)UnityEngine.TextCoreFontEngineModule.dll</HintPath><Private>false</Private></Reference>
     <!-- Game code uses the new Input System; legacy module is present but may be disabled in player settings. -->
     <Reference Include="Unity.InputSystem"><HintPath>$(ManagedDir)Unity.InputSystem.dll</HintPath><Private>false</Private></Reference>
     <!-- Scoreboard integration (TextMeshPro labels, uGUI layout) and the typing guard (EventSystem, input fields). -->

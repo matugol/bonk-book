@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using BepInEx.Configuration;
@@ -1210,18 +1211,20 @@ internal sealed class NativeStatsMenu
             stripe.rectTransform.At(0f, 0f, 8f, CardH);
             var title = UiKit.Text(bg.transform, "Title", titles[i], t.Pill.With(color: colors[i], size: 22f, style: FontStyles.Bold), TextAlignmentOptions.Left, 12f);
             title.rectTransform.At(22f, 5f, cardW - 36f, 28f);
-            // One line under the title, all centred on the same y: avatar, name, and on the right the big
-            // "YOU-THEM" knockout tally (its rect is taller than the line so the 58 pt digits keep their size;
-            // the glyphs stay inside the card).
+            // One line under the title, all centred on the same y (lineMid): the avatar (its box), the name (its
+            // cap height) and on the right the big "YOU-THEM" knockout tally (the digits' own glyph box: TMP
+            // "Midline" = geometry alignment; the smaller number and the dash are raised onto the same centre in
+            // FillCard). The tally rect is taller than the line so the 58 pt digits keep their size.
             float lineMid = CardRowY + CardRowH / 2f;
             var avatarSlot = UiKit.Rect("Avatar slot", bg.transform).At(16f, CardRowY, 54f, CardRowH);
-            var tally = UiKit.Text(bg.transform, "Tally", "", t.Big.With(size: 58f, style: FontStyles.Bold), TextAlignmentOptions.Right, 16f);
+            var tally = UiKit.Text(bg.transform, "Tally", "", t.Big.With(size: 58f, style: FontStyles.Bold), TextAlignmentOptions.MidlineRight, 16f);
             // 28 px from the card's right edge (plus the 20 px gap to the next card's accent bar); the rect leaves
             // ~8 px above/below the digits inside the card.
             tally.rectTransform.At(cardW - CardTallyRight - CardTallyW, lineMid - 32f, CardTallyW, 64f);
             float textW = cardW - 80f - CardTallyW - CardTallyRight - 14f;
             var name = UiKit.Text(bg.transform, "Name", "", t.Row, TextAlignmentOptions.Left, 12f);
             name.rectTransform.At(80f, CardRowY, textW, CardRowH);
+            if (HasCapLine(name)) name.alignment = TextAlignmentOptions.CaplineLeft; // cap-height centre on lineMid
             _cards.Add(new Card { Root = bg.gameObject, AvatarSlot = avatarSlot, Name = name, Tally = tally, Background = cardColor });
         }
 
@@ -1648,6 +1651,81 @@ internal sealed class NativeStatsMenu
 
     private const float TallySmall = 0.62f;
 
+    private (float Digit, float Dash)? _tallyMetrics;
+    private bool _tallyMetricsLogged;
+
+    private static string Em(float v) => v.ToString("0.###", CultureInfo.InvariantCulture) + "em";
+
+    /// <summary>
+    /// Visual middles (height of the glyph box centre above the baseline, in em) of a digit and of the en dash in
+    /// the tally's font, from the glyph metrics (fallback fonts searched for the dash). Falls back to cap height / 2
+    /// and x-height / 2 from the face info, then to typical values.
+    /// </summary>
+    private (float Digit, float Dash) TallyMetrics(TMP_Text text)
+    {
+        if (_tallyMetrics is { } cached) return cached;
+        float digit = 0.36f, dash = 0.26f;
+        bool exact = false;
+        string source = "defaults";
+        try
+        {
+            var font = text.font;
+            if (font != null)
+            {
+                var face = font.faceInfo;
+                float em = face.pointSize > 0 ? face.scale / face.pointSize : 0f;
+                if (GlyphMid(font, '0', out float d)) { digit = d; exact = true; source = "glyphs"; }
+                else if (em > 0f && face.capLine > 0f) { digit = face.capLine / 2f * em; source = "face info"; }
+                if (GlyphMid(font, '–', out float e)) dash = e;
+                else if (em > 0f && face.meanLine > 0f) { dash = face.meanLine / 2f * em; exact = false; }
+                else exact = false;
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogDebug($"Tally metrics unavailable ({e.Message}); using typical values.");
+        }
+        var result = (digit, dash);
+        if (exact) _tallyMetrics = result; // else retried next time (dynamic fonts add glyphs on first use)
+        if (!_tallyMetricsLogged && exact)
+        {
+            _tallyMetricsLogged = true;
+            Plugin.Log.LogDebug($"Rivals card tally: digit middle {digit:0.###} em, dash middle {dash:0.###} em ({source}).");
+        }
+        return result;
+    }
+
+    private static bool GlyphMid(TMP_FontAsset font, char c, out float mid)
+    {
+        mid = 0f;
+        var fonts = new List<TMP_FontAsset> { font };
+        if (font.fallbackFontAssetTable != null) fonts.AddRange(font.fallbackFontAssetTable);
+        foreach (var f in fonts)
+        {
+            if (f == null) continue;
+            f.HasCharacter(c, false, true);
+            if (f.characterLookupTable == null || !f.characterLookupTable.TryGetValue(c, out var ch) || ch?.glyph == null) continue;
+            var m = ch.glyph.metrics;
+            var face = f.faceInfo;
+            if (m.height <= 0f || face.pointSize <= 0f) continue;
+            mid = (m.horizontalBearingY - m.height / 2f) / face.pointSize * face.scale;
+            return true;
+        }
+        return false;
+    }
+
+    private static bool HasCapLine(TMP_Text text)
+    {
+        try
+        {
+            return text.font != null && text.font.faceInfo.capLine > 0f;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     private void FillCard(int index, StatsModel.RivalRow? r, float youScale, float themScale)
     {
         if (index >= _cards.Count) return;
@@ -1660,10 +1738,20 @@ internal sealed class NativeStatsMenu
         string green = UiKit.Hex(CellInk.Readable(t.Dealt, card.Background, 3.5f));
         string red = UiKit.Hex(CellInk.Readable(t.Received, card.Background, 3.5f));
         string dash = UiKit.Hex(CellInk.Readable(t.Muted, card.Background, 3f));
-        static string Part(int v, float scale, string color) =>
-            scale < 0.999f ? $"<size={scale * 100f:0}%><color={color}>{v}</color></size>" : $"<color={color}>{v}</color>";
+        // Everything is centred on the big digits' visual middle (the rect centres their glyph box): a smaller
+        // number would sit on the shared baseline, so it is raised by the difference between the two digit
+        // middles; the dash by the difference between the digit middle and its own. Offsets are in em of the full
+        // tally size (the <voffset> is outside the <size>), so they follow auto-size.
+        var (digitMid, dashMid) = TallyMetrics(card.Tally);
+        string Part(int v, float scale, string color)
+        {
+            if (scale >= 0.999f) return $"<color={color}>{v}</color>";
+            return $"<voffset={Em(digitMid * (1f - scale))}><size={(scale * 100f).ToString("0", CultureInfo.InvariantCulture)}%>" +
+                   $"<color={color}>{v}</color></size></voffset>";
+        }
+        string dashPart = $"<voffset={Em(digitMid - dashMid)}><color={dash}>–</color></voffset>";
         // Breathing room around the dash (TMP <space>, relative to the font size so it scales with auto-size).
-        card.Tally.text = $"{Part(r.KoDealt, youScale, green)}<space=0.14em><color={dash}>–</color><space=0.14em>{Part(r.KoReceived, themScale, red)}";
+        card.Tally.text = $"{Part(r.KoDealt, youScale, green)}<space=0.14em>{dashPart}<space=0.14em>{Part(r.KoReceived, themScale, red)}";
         UiKit.DestroyChildren(card.AvatarSlot);
         _iconByKey.TryGetValue(r.Key, out var icon);
         Avatar(card.AvatarSlot, icon, 0f, 0f, 54f, CardRowH);
