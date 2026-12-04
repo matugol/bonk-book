@@ -1,0 +1,90 @@
+using UnityEngine;
+
+namespace KnockoutStats.Ui;
+
+/// <summary>
+/// Text colours for grid cells, picked from the cell's actual background by WCAG contrast: dark text on light
+/// shades, light text on dark shades. The secondary part (zeros, the "/" and a zero elim count) is the same ink
+/// blended towards the background, just enough to stay at least 3:1, instead of a fixed grey.
+/// </summary>
+internal static class CellInk
+{
+    private const float PrimaryMin = 4.5f, SecondaryMin = 3.5f;
+
+    public static (Color Primary, Color Secondary) For(Color background, Color darkInk, Color lightInk)
+    {
+        background.a = 1f;
+        darkInk.a = 1f;
+        lightInk.a = 1f;
+        float dark = Contrast(darkInk, background), light = Contrast(lightInk, background);
+        var ink = dark >= light ? darkInk : lightInk;
+        float best = Mathf.Max(dark, light);
+        // A theme ink that is too weak here: fall back to pure black / white.
+        if (best < PrimaryMin) ink = Contrast(Color.black, background) >= Contrast(Color.white, background) ? Color.black : Color.white;
+
+        var secondary = ink;
+        for (float a = 0.55f; a <= 1.001f; a += 0.05f)
+        {
+            var mixed = Color.Lerp(background, ink, a);
+            if (Contrast(mixed, background) < SecondaryMin) continue;
+            secondary = mixed;
+            break;
+        }
+        secondary.a = 1f;
+        return (ink, secondary);
+    }
+
+    public static float Contrast(Color a, Color b)
+    {
+        float la = RelativeLuminance(a), lb = RelativeLuminance(b);
+        if (la < lb) (la, lb) = (lb, la);
+        return (la + 0.05f) / (lb + 0.05f);
+    }
+
+    public static float RelativeLuminance(Color c) => 0.2126f * Lin(c.r) + 0.7152f * Lin(c.g) + 0.0722f * Lin(c.b);
+
+    private static float Lin(float v) => v <= 0.03928f ? v / 12.92f : Mathf.Pow((v + 0.055f) / 1.055f, 2.4f);
+
+    public static string Hex(Color c) => "#" + ColorUtility.ToHtmlStringRGB(c);
+
+    /// <summary>Rich-text cell content for the current cell mode; non-zero counts bold in the primary ink.</summary>
+    public static string Text(int knockouts, int eliminations, CellMode mode, Color primary, Color secondary)
+    {
+        string p = Hex(primary), s = Hex(secondary);
+        string N(int v) => v > 0 ? $"<color={p}><b>{Compact(v)}</b></color>" : $"<color={s}>0</color>";
+        // Big numbers ("1234/567"): full spaces would cost too much width; keep a small gap around the "/" instead.
+        string sep = Digits(knockouts) + Digits(eliminations) > 5 ? "<space=0.12em>/<space=0.12em>" : " / ";
+        return mode switch
+        {
+            CellMode.Knockouts => N(knockouts),
+            CellMode.Eliminations => N(eliminations),
+            _ => $"{N(knockouts)}<color={s}>{sep}</color>{N(eliminations)}",
+        };
+    }
+
+    /// <summary>Up to 9999 as is; 10000+ as "12.3k" / "123k" so a cell never needs more than 4-5 characters per side.</summary>
+    public static string Compact(int v)
+    {
+        if (v < 10000) return v.ToString();
+        if (v < 100000) return (v / 1000f).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "k";
+        if (v < 1000000) return (v / 1000) + "k";
+        return (v / 1000000f).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "M";
+    }
+
+    private static int Digits(int v) => v < 10 ? 1 : v < 100 ? 2 : v < 1000 ? 3 : v < 10000 ? 4 : 5;
+
+    /// <summary><paramref name="color"/>, darkened or lightened just enough to reach <paramref name="min"/>:1 on the background.</summary>
+    public static Color Readable(Color color, Color background, float min)
+    {
+        color.a = 1f;
+        background.a = 1f;
+        if (Contrast(color, background) >= min) return color;
+        var target = Contrast(Color.black, background) >= Contrast(Color.white, background) ? Color.black : Color.white;
+        for (float t = 0.1f; t < 1f; t += 0.1f)
+        {
+            var mixed = Color.Lerp(color, target, t);
+            if (Contrast(mixed, background) >= min) return mixed;
+        }
+        return target;
+    }
+}

@@ -1,0 +1,80 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Game runs Unity 6000.3.27f2 (Mono); its Managed/netstandard.dll is 2.1. -->
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>KnockoutStats</AssemblyName>
+    <RootNamespace>KnockoutStats</RootNamespace>
+    <Version>0.5.2</Version>
+
+    <!-- Consumed by BepInEx.PluginInfoProps to generate the MyPluginInfo class. -->
+    <BepInExPluginGuid>com.matias.sbg.knockoutstats</BepInExPluginGuid>
+    <BepInExPluginName>KnockoutStats</BepInExPluginName>
+    <BepInExPluginVersion>$(Version)</BepInExPluginVersion>
+
+    <DebugType>embedded</DebugType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- Never copy game/BepInEx assemblies next to the plugin. -->
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+
+  <!--
+    Game install location. Override on the command line:
+      dotnet build -c Release -p:GameDir="D:\SteamLibrary\steamapps\common\Super Battle Golf"
+    or in a Directory.Build.props / environment variable named GameDir.
+  -->
+  <PropertyGroup>
+    <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Super Battle Golf</GameDir>
+    <ManagedDir>$(GameDir)\Super Battle Golf_Data\Managed\</ManagedDir>
+  </PropertyGroup>
+
+  <Target Name="CheckGameDir" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(ManagedDir)GameAssembly.dll')"
+           Text="Game assemblies not found in '$(ManagedDir)'. Set the GameDir property to your Super Battle Golf install folder." />
+  </Target>
+
+  <!-- BepInEx 5 + HarmonyX (compile-time only; BepInExPack provides them at runtime). -->
+  <ItemGroup>
+    <PackageReference Include="BepInEx.Core" Version="5.*" PrivateAssets="all" />
+    <PackageReference Include="BepInEx.PluginInfoProps" Version="2.*" PrivateAssets="all" />
+    <!-- BepInEx.Core pulls HarmonyX 2.7; BepInExPack 5.4.23 ships a newer one. Same pin as the SBG template. -->
+    <PackageReference Include="HarmonyX" Version="2.9.0" PrivateAssets="all" />
+    <!-- Publicizes GameAssembly/SharedAssembly so private/internal members compile (as the SBG template does). -->
+    <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- Game assemblies, referenced in place (Private=false: not copied to output). -->
+  <ItemGroup>
+    <Reference Include="GameAssembly"><HintPath>$(ManagedDir)GameAssembly.dll</HintPath><Private>false</Private><Publicize>true</Publicize></Reference>
+    <Reference Include="SharedAssembly"><HintPath>$(ManagedDir)SharedAssembly.dll</HintPath><Private>false</Private><Publicize>true</Publicize></Reference>
+    <Reference Include="Mirror"><HintPath>$(ManagedDir)Mirror.dll</HintPath><Private>false</Private></Reference>
+    <!-- BEosLobbyManager (EOS.dll) and the Epic SDK types it exposes (ProductUserId, ExternalAccountInfo). -->
+    <Reference Include="EOS"><HintPath>$(ManagedDir)EOS.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="com.Epic.OnlineServices"><HintPath>$(ManagedDir)com.Epic.OnlineServices.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Newtonsoft.Json"><HintPath>$(ManagedDir)Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Facepunch.Steamworks.Win64"><HintPath>$(ManagedDir)Facepunch.Steamworks.Win64.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine"><HintPath>$(ManagedDir)UnityEngine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(ManagedDir)UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(ManagedDir)UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(ManagedDir)UnityEngine.TextRenderingModule.dll</HintPath><Private>false</Private></Reference>
+    <!-- Game code uses the new Input System; legacy module is present but may be disabled in player settings. -->
+    <Reference Include="Unity.InputSystem"><HintPath>$(ManagedDir)Unity.InputSystem.dll</HintPath><Private>false</Private></Reference>
+    <!-- Scoreboard integration (TextMeshPro labels, uGUI layout) and the typing guard (EventSystem, input fields). -->
+    <Reference Include="Unity.TextMeshPro"><HintPath>$(ManagedDir)Unity.TextMeshPro.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.UI"><HintPath>$(ManagedDir)UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.UIModule"><HintPath>$(ManagedDir)UnityEngine.UIModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(ManagedDir)UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
+    <!-- Debug screenshot key (Ctrl+F6). -->
+    <Reference Include="UnityEngine.ScreenCaptureModule"><HintPath>$(ManagedDir)UnityEngine.ScreenCaptureModule.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+  <!--
+    If a game type you touch exposes types from other game assemblies you will get CS0012
+    ("type is defined in an assembly that is not referenced"). Add that DLL above, e.g. UniTask,
+    Mirror.Components, Unity.TextMeshPro, UnityEngine.PhysicsModule.
+  -->
+
+</Project>
