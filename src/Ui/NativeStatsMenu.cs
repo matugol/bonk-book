@@ -68,6 +68,8 @@ internal sealed class NativeStatsMenu
     private const float MatrixBottom = PanelH - FooterH - 8f;
     private const float MatrixRowsMaxH = MatrixBottom - MatrixY;
     private const float CellPadX = 6f; // text inset inside each grid cell, left and right
+    /// <summary>Gap before the Total column / above the Total row, with a <see cref="DividerW"/> line in its middle.</summary>
+    private const float TotalGap = 10f, DividerW = 2f;
     private const float GridRowMin = 34f, GridCellMin = 64f; // 16 players still fit unscrolled
     /// <summary>
     /// Largest Lobby grid row height / cell width (1080p reference). Every lobby uses these unless its players don't
@@ -116,6 +118,7 @@ internal sealed class NativeStatsMenu
     private Image? _leftAvatar;
     private bool _leftAvatarFailed;
     private readonly List<TMP_Text> _pillValues = new();
+    private GameObject? _matchesPlayedItem; // side-panel "Matches Played", hidden for This match (always 1 there)
 
     private sealed class Tab
     {
@@ -413,6 +416,7 @@ internal sealed class NativeStatsMenu
         _scrolls.Clear();
         _tabs.Clear();
         _pillValues.Clear();
+        _matchesPlayedItem = null;
         _rangeButtons.Clear();
         _cards.Clear();
         _rivalHeaders.Clear();
@@ -502,7 +506,7 @@ internal sealed class NativeStatsMenu
         _leftCaption = UiKit.Text(container, "Caption", "", t.Pill.With(color: t.Muted, size: 20f, style: FontStyles.Normal), TextAlignmentOptions.Center, 12f);
         UiKit.Layout(_leftCaption.gameObject, prefH: 30f);
 
-        string[] labels = { "KOs Received", "Knockout Ratio", "Elims Dealt", "Elims Received", "Self KOs / Elims", "Holes Played" };
+        string[] labels = { "KOs Received", "Knockout Ratio", "Elims Dealt", "Elims Received", "Self KOs / Elims", "Holes Played", "Matches Played" };
         foreach (var label in labels)
         {
             var item = UiKit.Rect("Stat " + label, container);
@@ -519,6 +523,7 @@ internal sealed class NativeStatsMenu
             var value = UiKit.Text(item, "Value", "-", t.Value, TextAlignmentOptions.Center, 14f);
             value.rectTransform.sizeDelta = new Vector2(240f, Mathf.Max(34f, t.Value.Size + 6f));
             _pillValues.Add(value);
+            if (label == "Matches Played") _matchesPlayedItem = item.gameObject;
         }
     }
 
@@ -1158,8 +1163,10 @@ internal sealed class NativeStatsMenu
             t.EliminationsReceived.ToString(),
             $"{t.SelfKnockouts} / {t.SelfEliminations}",
             t.HolesPlayed.ToString(),
+            t.MatchesFinished.ToString(),
         };
         for (int i = 0; i < _pillValues.Count && i < values.Length; i++) _pillValues[i].text = values[i];
+        if (_matchesPlayedItem != null) _matchesPlayedItem.SetActive(StatsModel.Range != StatsRange.Match);
 
         UpdateLeftAvatar();
     }
@@ -1398,13 +1405,16 @@ internal sealed class NativeStatsMenu
         var t = _theme;
         // Every lobby uses the max row/cell size (GridRowMax / GridCellMax) unless its players don't fit; then
         // rows, cells, the name column and fonts shrink, so up to 16 players fit without scrolling (rows only scroll
-        // from 17, as a last resort). The block (header + rows) is centred in the space between the controls and the
-        // footer.
-        float rowH = Mathf.Clamp(Mathf.Floor(MatrixRowsMaxH / n), GridRowMin, GridRowMax);
+        // from 17, as a last resort). The totals count as one extra row and column (plus the divider gap). The block
+        // (header + rows) is centred in the space between the controls and the footer.
+        int slots = n + 1;
+        float rowH = Mathf.Clamp(Mathf.Floor((MatrixRowsMaxH - TotalGap) / slots), GridRowMin, GridRowMax);
         float nameW = Mathf.Round(Mathf.Lerp(MatrixNameW, 230f, Mathf.InverseLerp(8f, 16f, n)));
-        float cellW = Mathf.Clamp(Mathf.Floor((RightW - ScrollbarW - 60f - nameW) / n), GridCellMin, GridCellMax);
-        float gridW = nameW + n * cellW + 12f;
-        float rowsH = Mathf.Min(n * rowH, MatrixRowsMaxH);
+        float cellW = Mathf.Clamp(Mathf.Floor((RightW - ScrollbarW - 60f - nameW - TotalGap) / slots), GridCellMin, GridCellMax);
+        float totalX = nameW + n * cellW + TotalGap;      // left edge of the Total column
+        float dividerX = nameW + n * cellW + TotalGap / 2f - DividerW / 2f;
+        float gridW = totalX + cellW + 12f;
+        float rowsH = Mathf.Min(n * rowH + TotalGap + rowH, MatrixRowsMaxH);
         float x0 = Mathf.Max(0f, Mathf.Floor((RightW - gridW - ScrollbarW) / 2f));
         float y0 = MatrixHeaderY + Mathf.Max(0f, Mathf.Floor((MatrixBottom - MatrixHeaderY - MatrixHeaderH - rowsH) / 2f));
         _matrixHeader.At(x0, y0, gridW, MatrixHeaderH);
@@ -1412,35 +1422,50 @@ internal sealed class NativeStatsMenu
         _matrixContent.anchoredPosition = Vector2.zero;
 
         var highlight = new Color(t.Accent.r, t.Accent.g, t.Accent.b, 0.55f);
+        var dividerColor = Color.Lerp(t.Panel.Color, t.Muted, 0.6f);
+        var headerStyle = t.ColumnHeader.With(size: Mathf.Min(22f, t.ColumnHeader.Size));
         var corner = UiKit.Text(_matrixHeader, "Corner", "attacker \\ victim", t.ColumnHeader.With(size: 20f, style: FontStyles.Normal),
             TextAlignmentOptions.BottomLeft, 12f);
         corner.color = t.Muted;
         corner.rectTransform.At(36f, 0f, nameW - 46f, MatrixHeaderH - 8f);
-        for (int c = 0; c < n; c++)
+        for (int c = 0; c <= n; c++)
         {
-            var p = _lobby[c];
-            float x = nameW + c * cellW;
+            bool total = c == n;
+            float x = total ? totalX : nameW + c * cellW;
             var head = UiKit.Image(_matrixHeader, "Head", new SpriteStyle(UiKit.RoundedSprite, highlight));
             head.rectTransform.At(x + 3f, 0f, cellW - 6f, MatrixHeaderH - 2f);
             head.enabled = false;
             _colHeads.Add(head);
+            if (total)
+            {
+                UiKit.Text(_matrixHeader, "Total", "Total", headerStyle.With(style: FontStyles.Bold), TextAlignmentOptions.Center, 11f)
+                    .rectTransform.At(x + 2f, 44f, cellW - 4f, 30f);
+                continue;
+            }
+            var p = _lobby[c];
             float headAvatarW = Mathf.Round(64f * GridContentScale), headAvatarH = Mathf.Round(44f * GridContentScale);
             Avatar(_matrixHeader, p.Icon, x + (cellW - headAvatarW) / 2f, 44f - headAvatarH, headAvatarW, headAvatarH);
-            var label = UiKit.Text(_matrixHeader, "Name", Escape(p.Name), t.ColumnHeader.With(size: Mathf.Min(22f, t.ColumnHeader.Size)),
-                TextAlignmentOptions.Center, 11f);
-            label.rectTransform.At(x + 2f, 44f, cellW - 4f, 30f);
+            UiKit.Text(_matrixHeader, "Name", Escape(p.Name), headerStyle, TextAlignmentOptions.Center, 11f)
+                .rectTransform.At(x + 2f, 44f, cellW - 4f, 30f);
         }
+        Divider(_matrixHeader, dividerX, 0f, DividerW, MatrixHeaderH, dividerColor);
 
-        // Values and the heat scale (max off-diagonal value in this view).
-        var kos = new int[n, n];
-        var elims = new int[n, n];
+        // Values, totals (within this lobby) and the heat scale (max off-diagonal value in this view; totals unshaded).
+        var kos = new int[slots, slots];
+        var elims = new int[slots, slots];
         int max = 0;
         for (int r = 0; r < n; r++)
         for (int c = 0; c < n; c++)
         {
             if (r == c) continue;
-            (kos[r, c], elims[r, c]) = StatsModel.Cell(view, _lobby[r], _lobby[c]);
-            max = Mathf.Max(max, StatsModel.HeatValue(kos[r, c], elims[r, c]));
+            var (k, e) = StatsModel.Cell(view, _lobby[r], _lobby[c]);
+            kos[r, c] = k;
+            elims[r, c] = e;
+            kos[r, n] += k;  // attacker's total over all victims
+            elims[r, n] += e;
+            kos[n, c] += k;  // victim's total over all attackers
+            elims[n, c] += e;
+            max = Mathf.Max(max, StatsModel.HeatValue(k, e));
         }
 
         float avatarH = Mathf.Min(rowH - 4f, 60f * GridContentScale);
@@ -1449,27 +1474,42 @@ internal sealed class NativeStatsMenu
         // auto-size (min 8) shrinks further for long values
         float numberSize = t.Number.Size * Mathf.Clamp(rowH / 48f, 0.75f, 1.3f * GridContentScale);
         var nameStyle = t.Row.With(size: t.Row.Size * GridContentScale);
-        _gridRings = new Image?[n, n];
-        for (int r = 0; r < n; r++)
+        _gridRings = new Image?[slots, slots];
+        for (int r = 0; r <= n; r++)
         {
-            var a = _lobby[r];
-            var rowColor = a.IsLocal ? t.LocalRow : t.RowColors[r % t.RowColors.Length];
-            var row = RowBase(_matrixContent, rowH, rowColor);
+            bool totalRow = r == n;
+            // The Total row sits below a gap with a horizontal divider in it, on the plain panel.
+            float top = totalRow ? TotalGap : 0f;
+            var rowColor = totalRow ? t.Panel.Color : _lobby[r].IsLocal ? t.LocalRow : t.RowColors[r % t.RowColors.Length];
+            var row = RowBase(_matrixContent, rowH + top, totalRow ? new Color(1f, 1f, 1f, 0f) : rowColor);
             var head = UiKit.Image(row, "Head", new SpriteStyle(UiKit.RoundedSprite, highlight));
-            head.rectTransform.At(16f, 3f, nameW - 22f, rowH - 6f);
+            head.rectTransform.At(16f, top + 3f, nameW - 22f, rowH - 6f);
             head.enabled = false;
             _rowHeads.Add(head);
-            Avatar(row, a.Icon, 24f, (rowH - avatarH) / 2f, avatarW, avatarH);
-            UiKit.Text(row, "Name", Escape(a.Name), a.IsLocal ? nameStyle : nameStyle.With(style: FontStyles.Normal), TextAlignmentOptions.Left, 12f)
-                .rectTransform.At(nameX, 0f, nameW - nameX - 8f, rowH);
-
-            for (int c = 0; c < n; c++)
+            if (totalRow)
             {
+                Divider(row, 16f, (TotalGap - DividerW) / 2f, gridW - 28f, DividerW, dividerColor);
+                UiKit.Text(row, "Name", "Total", nameStyle, TextAlignmentOptions.Left, 12f).rectTransform.At(nameX, top, nameW - nameX - 8f, rowH);
+            }
+            else
+            {
+                var a = _lobby[r];
+                Avatar(row, a.Icon, 24f, (rowH - avatarH) / 2f, avatarW, avatarH);
+                UiKit.Text(row, "Name", Escape(a.Name), a.IsLocal ? nameStyle : nameStyle.With(style: FontStyles.Normal), TextAlignmentOptions.Left, 12f)
+                    .rectTransform.At(nameX, 0f, nameW - nameX - 8f, rowH);
+                Divider(row, dividerX, 0f, DividerW, rowH, dividerColor);
+            }
+
+            for (int c = 0; c <= n; c++)
+            {
+                bool totalCol = c == n;
+                if (totalRow && totalCol) continue; // corner stays blank
                 var cell = UiKit.Image(row, "Cell", new SpriteStyle(UiKit.RoundedSprite, new Color(1f, 1f, 1f, 0f)));
-                cell.rectTransform.At(nameW + c * cellW + 3f, 3f, cellW - 6f, rowH - 6f);
+                cell.rectTransform.At((totalCol ? totalX : nameW + c * cellW) + 3f, top + 3f, cellW - 6f, rowH - 6f);
                 _cellRects.Add((cell.rectTransform, r, c));
                 string text = "";
                 var ink = t.Row.Color;
+                bool total = totalRow || totalCol;
                 if (r == c)
                 {
                     // Diagonal: neutral, striped.
@@ -1481,7 +1521,7 @@ internal sealed class NativeStatsMenu
                 {
                     int k = kos[r, c], e = elims[r, c];
                     int heat = StatsModel.HeatValue(k, e);
-                    bool filled = shading && heat > 0 && max > 0;
+                    bool filled = !total && shading && heat > 0 && max > 0;
                     if (filled) cell.color = HeatColor((float)heat / max);
                     // Ink from what is really behind the text: the heat colour, or the row when unshaded.
                     var (primary, secondary) = CellInk.For(filled ? cell.color : rowColor, t.Row.Color, Color.white);
@@ -1495,11 +1535,16 @@ internal sealed class NativeStatsMenu
                 _gridRings[r, c] = ring;
 
                 // Guaranteed inner padding: auto-size shrinks the font (down to 8 pt), never into the padding.
-                var label = UiKit.Text(cell.transform, "Value", text, t.Number.With(color: ink, size: numberSize), TextAlignmentOptions.Center, 8f);
+                var style = t.Number.With(color: ink, size: numberSize);
+                if (total) style = style.With(style: FontStyles.Bold);
+                var label = UiKit.Text(cell.transform, "Value", text, style, TextAlignmentOptions.Center, 8f);
                 label.rectTransform.Fill(CellPadX, 2f, CellPadX, 2f);
             }
         }
     }
+
+    private static void Divider(Transform parent, float x, float y, float w, float h, Color color) =>
+        UiKit.Image(parent, "Divider", new SpriteStyle(null, color)).rectTransform.At(x, y, w, h);
 
     // Warm heat palette (the game's cream / orange / deep red): 0 = no fill, max = deep red.
     private static readonly Color HeatLow = NativeTheme.Rgb(0xFFE2B0);
@@ -1512,7 +1557,10 @@ internal sealed class NativeStatsMenu
         return f < 0.5f ? Color.Lerp(HeatLow, HeatMid, f * 2f) : Color.Lerp(HeatMid, HeatHigh, (f - 0.5f) * 2f);
     }
 
-    /// <summary>Highlight the hovered cell, its mirror (victim vs attacker) and their row/column headers.</summary>
+    /// <summary>
+    /// Highlight the hovered cell, its mirror (victim vs attacker), its row's and column's total cells and their
+    /// row/column headers. Index n (= lobby size) is the Total row / column.
+    /// </summary>
     private void SetHover(int r, int c)
     {
         if (r == _hoverR && c == _hoverC) return;
@@ -1531,8 +1579,14 @@ internal sealed class NativeStatsMenu
             var img = rings[a, b];
             if (img != null) img.enabled = on;
         }
+        int n = rings.GetLength(0) - 1;
         Ring(r, c);
-        if (r != c) Ring(c, r);
+        if (r < n && c < n)
+        {
+            if (r != c) Ring(c, r);
+            Ring(r, n); // the attacker's total
+            Ring(n, c); // the victim's total
+        }
         if (r < _rowHeads.Count && _rowHeads[r] != null) _rowHeads[r].enabled = on;
         if (c < _colHeads.Count && _colHeads[c] != null) _colHeads[c].enabled = on;
     }

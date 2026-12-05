@@ -276,6 +276,7 @@ public partial class KnockoutTracker
         void Fill(StatsView view)
         {
             view.Totals.HolesPlayed += holes;
+            view.Totals.MatchesFinished += matches;
             for (int i = 1; i < n; i++)
             {
                 var o = view.GetOpponent(players[i]!.Value);

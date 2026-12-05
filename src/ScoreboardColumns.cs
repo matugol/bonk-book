@@ -42,6 +42,8 @@ internal static partial class ScoreboardColumns
     private const string HeaderText = "vs You";
     private const string DealtColor = "#2E9E44";
     private const string ReceivedColor = "#D64535";
+    /// <summary>Your own row: a dim dash, like the game's own empty stats (e.g. "Best Hole Score -").</summary>
+    private const string OwnRow = "<alpha=#80>-";
 
     private sealed class Row
     {
@@ -65,6 +67,10 @@ internal static partial class ScoreboardColumns
         public GameObject Clone = null!;
         public Row Row = null!;
         public bool Checked;
+        public RectTransform Icon = null!;  // our smaller copy of the knockouts icon
+        public TMP_Text Label = null!;      // "vs You"
+        public TMP_Text? Template;          // the header's own text ("Ping"), for the baseline
+        public float Height;
     }
 
     private static ScoreboardRange _range = ScoreboardRange.Match;
@@ -487,7 +493,7 @@ internal static partial class ScoreboardColumns
         lrt.anchorMax = new Vector2(1f, 0f);
         lrt.pivot = new Vector2(0.5f, 0f);
         lrt.sizeDelta = new Vector2(0f, headerHeight * 0.38f);
-        lrt.anchoredPosition = new Vector2(0f, headerHeight * 0.02f);
+        lrt.anchoredPosition = Vector2.zero; // lowered further onto the "Ping" baseline after layout (AlignHeaderLabel)
         var text = labelGo.AddComponent<TextMeshProUGUI>();
         text.font = style.font;
         if (style.fontSharedMaterial != null) text.fontSharedMaterial = style.fontSharedMaterial;
@@ -510,7 +516,7 @@ internal static partial class ScoreboardColumns
         cell.SetActive(true);
         var clone = cell;
 
-        Headers.Add(new Header { Group = group, Original = best, Clone = clone, Row = row });
+        Headers.Add(new Header { Group = group, Original = best, Clone = clone, Row = row, Icon = irt, Label = text, Template = template, Height = headerHeight });
         Plugin.Log.LogDebug($"Scoreboard: header '{HeaderText}' inserted after '{best.name}' in '{group.name}' " +
                             $"(icon copy + label styled like {(template != null ? $"'{template.name}'" : "the row label")}).");
     }
@@ -558,8 +564,53 @@ internal static partial class ScoreboardColumns
                 float off = Center((RectTransform)h.Clone.transform) - Center((RectTransform)h.Row.Cell.transform);
                 Plugin.Log.LogDebug($"Scoreboard header aligned (knockouts header off by {delta:0.#} px, 'vs You' header off by {off:0.#} px).");
             }
+            AlignHeaderLabel(h);
         }
     }
+
+    /// <summary>
+    /// Lower the "vs You" label onto the baseline of the header's own text ("Ping"), and in any case clear of the icon
+    /// above it. Only ever moves it down, by at most a quarter of the header height. Cosmetic: failures are ignored.
+    /// </summary>
+    private static void AlignHeaderLabel(Header h)
+    {
+        try
+        {
+            var label = h.Label;
+            if (label == null || h.Icon == null) return;
+            float scale = label.rectTransform.lossyScale.y;
+            if (Mathf.Abs(scale) < 1e-6f) return;
+            label.ForceMeshUpdate();
+            if (label.textInfo == null || label.textInfo.lineCount == 0) return;
+
+            float dy = 0f; // world units; negative = down
+            if (h.Template != null && h.Template.isActiveAndEnabled)
+            {
+                h.Template.ForceMeshUpdate();
+                var ti = h.Template.textInfo;
+                if (ti != null && ti.lineCount > 0)
+                    dy = Baseline(h.Template, ti.lineInfo[0].baseline) - Baseline(label, label.textInfo.lineInfo[0].baseline);
+            }
+            // Clear of the icon: the text's top at least 2 px (header units) under the icon's bottom.
+            var corners = new Vector3[4];
+            h.Icon.GetWorldCorners(corners);
+            float iconBottom = corners[0].y;
+            float textTop = label.transform.TransformPoint(new Vector3(0f, label.textBounds.max.y, 0f)).y;
+            dy = Mathf.Min(dy, iconBottom - 2f * scale - textTop);
+
+            float local = Mathf.Clamp(dy / scale, -h.Height * 0.25f, 0f);
+            if (local > -0.5f) return;
+            label.rectTransform.anchoredPosition += new Vector2(0f, local);
+            Plugin.Log.LogDebug($"Scoreboard: 'vs You' label lowered by {-local:0.#} px.");
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogDebug($"Scoreboard: 'vs You' label alignment skipped: {e.Message}");
+        }
+    }
+
+    private static float Baseline(TMP_Text text, float localBaseline) =>
+        text.transform.TransformPoint(new Vector3(0f, localBaseline, 0f)).y;
 
     // ---------------------------------------------------------------- helpers
 
@@ -585,7 +636,7 @@ internal static partial class ScoreboardColumns
                 return big ? Pair(1234, 567) : Pair(3, 1); // sample values to preview the column solo
             }
 #endif
-            return "";
+            return OwnRow;
         }
 
         var tracker = Plugin.Tracker;

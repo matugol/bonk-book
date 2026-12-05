@@ -27,6 +27,12 @@ public class StatTotals
     public int SelfEliminations { get; set; }
     /// <summary>The game's "matches" are individual holes: counted once per hole that reaches tee-off.</summary>
     public int HolesPlayed { get; set; }
+    /// <summary>
+    /// Courses (what the menu calls matches) you played to the end: counted at the course end RPC, like
+    /// <see cref="OpponentStats.MatchesTogether"/>; abandoned courses don't count. Since 0.6.1 (older data = 0). Not
+    /// called MatchesPlayed: files before 0.6.0 used that name for the holes count.
+    /// </summary>
+    public int MatchesFinished { get; set; }
 
     public void Add(StatTotals other)
     {
@@ -37,11 +43,12 @@ public class StatTotals
         EliminationsReceived += other.EliminationsReceived;
         SelfEliminations += other.SelfEliminations;
         HolesPlayed += other.HolesPlayed;
+        MatchesFinished += other.MatchesFinished;
     }
 
     [JsonIgnore]
     public bool IsZero => KnockoutsDealt == 0 && KnockoutsReceived == 0 && SelfKnockouts == 0 && EliminationsDealt == 0 &&
-                          EliminationsReceived == 0 && SelfEliminations == 0 && HolesPlayed == 0;
+                          EliminationsReceived == 0 && SelfEliminations == 0 && HolesPlayed == 0 && MatchesFinished == 0;
 }
 
 /// <summary>Head-to-head counters between the local player and one opponent.</summary>
@@ -636,7 +643,11 @@ public partial class KnockoutTracker
     public void OnCourseEnding()
     {
         // Before CourseActive goes false, so This match gets it too. Only a course we were actually playing.
-        if (CourseActive && !_endedLatch) CountTogether(hole: false);
+        if (CourseActive && !_endedLatch)
+        {
+            Apply(view => view.Totals.MatchesFinished++);
+            CountTogether(hole: false);
+        }
         if (CourseActive) Plugin.Log.LogInfo($"Course ended (this match: {Match.Totals.KnockoutsDealt} KOs dealt / {Match.Totals.KnockoutsReceived} received).");
         CourseActive = false;
         _endedLatch = true;
