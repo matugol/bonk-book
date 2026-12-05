@@ -4,15 +4,18 @@ A Super Battle Golf mod that keeps score of who knocked out whom.
 
 ![Lobby tab: who knocked out whom, all time](https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/lobby.png)
 
-![Rivals tab: your nemesis, favourite victim and closest rivalry](https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/rivals.png)
+<p align="center">
+<a href="https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/rivals.png"><img src="https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/rivals.png" width="32%" alt="Rivals tab: your nemesis, favourite victim and closest rivalry"></a>
+<a href="https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/scoreboard.png"><img src="https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/scoreboard.png" width="32%" alt="Tab scoreboard with the Taken and vs You columns"></a>
+<a href="https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/lobby-session-kos.png"><img src="https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/lobby-session-kos.png" width="32%" alt="Lobby tab: this session, knockouts only"></a>
+</p>
 
 ## Features
 
 - **Lobby tab:** a grid of everyone in your lobby, attacker by victim, with row and column totals. Show knockouts, eliminations or both. Cells are shaded by value, so the one-sided rivalries stand out.
 - **Rivals tab:** your record against everyone you have played with (with their Steam profile picture): knockouts and eliminations both ways, net score, holes and matches played together. Searchable and sortable. Cards on top name your **Nemesis**, **Favourite victim** and **Closest rivalry**.
 - **Three ranges:** this match, this session and all time.
-- **Two columns on the game's Tab scoreboard:** **Taken**, how often each player got knocked out this match (the game only shows knockouts dealt), and **vs You**, how often you knocked out each player, and they you.<br>
-  ![Tab scoreboard with the "Taken" and "vs You" columns](https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/scoreboard.png)
+- **Two columns on the game's Tab scoreboard:** **Taken**, how often each player got knocked out this match (the game only shows knockouts dealt), and **vs You**, how often you knocked out each player, and they you.
 - Knockouts and eliminations follow the game's own rules: teammate knockouts and anything on the driving range don't count.
 - The menu is built from the game's own UI pieces, so it looks like part of the game.
 
