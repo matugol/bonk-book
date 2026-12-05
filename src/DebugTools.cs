@@ -952,8 +952,7 @@ internal sealed class AutoScreenshots : MonoBehaviour
             PatchGraphicsApply();
             _volumeAtStart = AudioListener.volume;
             _mute = true;
-            _returnFocus = ReturnFocusArg();
-            SendToBack();
+            _returnFocus = ReturnFocusArg(); // used by SendToBack, once the game's window is up
             var go = new GameObject("BonkBook.AutoScreenshots") { hideFlags = HideFlags.HideAndDontSave };
             DontDestroyOnLoad(go);
             go.AddComponent<AutoScreenshots>();
@@ -1228,6 +1227,7 @@ internal sealed class AutoScreenshots : MonoBehaviour
             if (MenuVisible()) break;
             yield return new WaitForSecondsRealtime(1f);
         }
+        Note($"sound: {SoundState()}");
         Note($"menu open; theme completeness {StatsMenu.Instance?.DebugNative?.DebugThemeScore}/{NativeTheme.MaxScore} " +
              "(lower than max = some game styles were not found here; see 'Stats menu built' in the log)");
         yield return new WaitForSecondsRealtime(1f); // first open: avatars, fade-in
@@ -1468,6 +1468,25 @@ internal sealed class AutoScreenshots : MonoBehaviour
         {
             _mute = false;
             Plugin.Log.LogWarning($"[DEBUG] Auto screenshots: could not mute the game: {e.Message}");
+        }
+    }
+
+    /// <summary>For done.txt: the mute as FMOD itself reports it.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static string SoundState()
+    {
+        try
+        {
+            string fmod = "FMOD not initialised";
+            if (FMODUnity.RuntimeManager.IsInitialized &&
+                FMODUnity.RuntimeManager.StudioSystem.getBus("bus:/", out var bus) == FMOD.RESULT.OK &&
+                bus.getMute(out bool muted) == FMOD.RESULT.OK)
+                fmod = $"FMOD master bus muted: {muted}";
+            return $"{fmod}, AudioListener.volume {AudioListener.volume}";
+        }
+        catch (Exception e)
+        {
+            return $"unknown ({e.Message})";
         }
     }
 
