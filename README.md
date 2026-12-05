@@ -2,7 +2,7 @@
 
 BepInEx 5 plugin for Super Battle Golf (Unity 6000.3, Mono) that tracks knockouts and eliminations: **yours** per opponent, and **lobby-wide** between any two players. Shown in an in-game menu (**K**) drawn in the game's own style, and as a "vs You" column on the game's Tab scoreboard. All-time stats are saved locally and, optionally, in Steam Cloud.
 
-GUID: `com.matias.sbg.knockoutstats` · Version: 0.6.4
+GUID: `com.matias.sbg.knockoutstats` · Version: 0.6.5
 
 ## What is tracked
 
@@ -92,7 +92,7 @@ A separate **"vs You"** column right of the knockouts column (before Ping). Each
 1. Download **BepInExPack** 5.4.23.x for Super Battle Golf (Thunderstore) and extract it into the game folder, so that `BepInEx\`, `winhttp.dll` and `doorstop_config.ini` sit next to `Super Battle Golf.exe`.
 2. Run the game once so BepInEx creates its folders, then close it.
 3. Copy `KnockoutStats.dll` to `<game>\BepInEx\plugins\KnockoutStats\`.
-4. Launch the game. `<game>\BepInEx\LogOutput.log` should contain `Hooks active: Knockout, SelfKnockout, Elimination, SelfElimination, Scoreboard, CourseStart, CourseEnd, EscPause, EscMenuBack` and `KnockoutStats 0.6.4 loaded. Stats file: <path>. Toggle window with K.`
+4. Launch the game. `<game>\BepInEx\LogOutput.log` should contain `Hooks active: Knockout, SelfKnockout, Elimination, SelfElimination, Scoreboard, CourseStart, CourseEnd, EscPause, EscMenuBack` and `KnockoutStats 0.6.5 loaded. Stats file: <path>. Toggle window with K.`
 
 Each recorded event is logged at Debug level (the lines include other players' Steam IDs), e.g. `KO: You -> Bob [steam:7656...]`, `Elim: Alice -> You [...]`, `Lobby KO: Alice -> Bob [steam:... -> steam:...]`. Ignored events (teammates, duplicates, driving range) and ignored toggle-key presses (with the reason, e.g. `text chat open`) are logged at Debug level.
 
@@ -173,6 +173,8 @@ For checking the menu while someone else uses the PC: the Debug build captures t
 
 - `[Debug] AutoScreenshots` (default `false`): set it to `true` and start the game. This turns on debug mode like `EnableDebugKeys` (debug stats file, hotkeys), so your real stats are never touched.
   1. It sets `Application.runInBackground = true`, so the game keeps rendering while it is unfocused or behind other windows. Don't minimise it.
+     - From startup it keeps the game in a **1920x1080 window** (`FullScreenMode.Windowed`), so the captures are 1920x1080. A moment after startup the game applies its own saved display settings (`GameSettings.GraphicsSettings.Apply`, e.g. fullscreen 4K); a hook undoes that in the same frame, and the window is also re-checked every frame.
+     - Once the window is in effect, it is sent **behind all other windows without activating it** (Win32 `SetWindowPos(HWND_BOTTOM, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE)`), and again after every display change. It is never minimised.
   2. It waits until the main menu (or a lobby) is up, plus 5 s. No lobby is needed: the sample players and "You" are listed in the Lobby grid at the main menu too.
   3. It opens the menu, retrying for up to 60 s until the game's UI font is loaded.
   4. For each sample (3, 6, 8 and 16 players, then the big-numbers sample with 6 players), it fills the sample (as Ctrl+F7 / Ctrl+Alt+F7 / Ctrl+Shift+F7 would). Then it captures the Lobby tab (cells *Both*, shading on) and the Rivals tab, both on *This match*, which is exactly the sample.
@@ -184,6 +186,11 @@ For checking the menu while someone else uses the PC: the Debug build captures t
   - `scoreboard.png` (only in a lobby)
   - `done.txt`, written last and also after a failure. Its first line is `OK`, `DONE WITH ERRORS` or `FAILED` with the reason. It then lists the scenes, the screen size, the menu's theme completeness and each capture.
   - The menu is then closed, and the cell mode, tab and shading setting go back to normal.
+- **Your display settings are not changed.**
+  - At the end, the display goes back to what the game's own settings applied at startup (for example borderless fullscreen 3840x2160). The window is kept at the back while it switches.
+  - Unity's saved screen prefs are then put back to their values at startup and saved. These are the `Screenmanager ...` values in `HKCU\Software\Brimstone\Super Battle Golf`: fullscreen mode, resolution, window size and position, and monitor. This is done again when the game quits.
+  - The game's own settings file (`%USERPROFILE%\AppData\LocalLow\Brimstone\Super Battle Golf\Config.json`, written only from its settings menu) is never touched.
+  - `done.txt` lists the display at startup, the game's applied settings, the window requests and whether the prefs had to be put back.
 - `[Debug] AutoScreenshotsQuit` (default `false`): quit the game (`Application.Quit`) when the run is done.
 - Captures are the game's own rendered frame (`ScreenCapture.CaptureScreenshotAsTexture` at the end of the frame, with the game UI and this menu's overlay canvas). They are not a desktop grab, so other windows on top don't matter.
 - While the run drives the menu, the menu ignores the real mouse pointer (no hover highlight).

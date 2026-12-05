@@ -9,9 +9,11 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using BepInEx;
 using BepInEx.Configuration;
+using HarmonyLib;
 using KnockoutStats.Ui;
 using TMPro;
 using UnityEngine;
@@ -556,13 +558,30 @@ internal static partial class ScoreboardColumns
 /// frame (ScreenCapture.CaptureScreenshotAsTexture after WaitForEndOfFrame: 3D, the game's UI and this mod's
 /// ScreenSpaceOverlay canvas), never a desktop grab, so they work while the window is unfocused or covered (with
 /// Application.runInBackground on; a minimised window may not render).
+///
+/// Display: from startup the game is kept in a 1920x1080 window (the game applies its own saved display settings a
+/// moment after startup; that is undone at once) and the window is sent behind all others without activating it. At
+/// the end the game's own display settings are applied again (the window kept at the back) and Unity's saved screen
+/// prefs (registry) are put back to their values at startup, so the user's display settings are unchanged. The game's
+/// own settings file is never written.
 /// </summary>
 internal sealed class AutoScreenshots : MonoBehaviour
 {
     private const string MainMenuScene = "Main menu";
-    private const float SceneTimeoutSeconds = 600f; // waiting for the main menu / a lobby
-    private const float SettleSeconds = 5f;         // after it is up: menus animate in, assets finish loading
-    private const float OpenTimeoutSeconds = 60f;   // the menu needs the game's UI font
+    private const float SceneTimeoutSeconds = 600f;    // waiting for the main menu / a lobby
+    private const float SettleSeconds = 5f;            // after it is up: menus animate in, assets finish loading
+    private const float SettingsTimeoutSeconds = 30f;  // the game loading and applying its own settings
+    private const float OpenTimeoutSeconds = 60f;      // the menu needs the game's UI font
+    private const int WindowW = 1920, WindowH = 1080;
+
+    /// <summary>Unity's own screen prefs (HKCU\Software\&lt;company&gt;\&lt;product&gt;, as "&lt;key&gt;_h&lt;hash&gt;").</summary>
+    private static readonly string[] ScreenPrefKeys =
+    {
+        "Screenmanager Fullscreen mode", "Screenmanager Resolution Width", "Screenmanager Resolution Height",
+        "Screenmanager Resolution Window Width", "Screenmanager Resolution Window Height",
+        "Screenmanager Resolution Use Native", "Screenmanager Window Position X", "Screenmanager Window Position Y",
+        "UnitySelectMonitor",
+    };
 
     /// <summary>True while the run drives the menu (the menu ignores the real pointer meanwhile).</summary>
     public static bool Running { get; private set; }
@@ -578,20 +597,37 @@ internal sealed class AutoScreenshots : MonoBehaviour
         (KnockoutTracker.SampleKind.Large, 6, "big"),
     };
 
+    // Display state.
+    private static readonly Dictionary<string, int> PrefsAtStart = new();
+    private static string _screenAtStart = "";
+    private static bool _forceWindowed;
+    private static float _lastWindowRequest = -10f;
+    private static int _windowRequests;
+    private static bool _sentBack;
+    private static int _sentBackCount;
+    private static (bool Fullscreen, int W, int H)? _gameDisplay; // what the game's own settings applied
+    private static int _gameApplies;
+    private static Harmony? _harmony;
+
     private string _dir = "";
     private readonly StringBuilder _report = new();
     private int _saved, _failed;
     private bool _finished;
+    private string _failure = "";
 
     public static void Launch(bool quitWhenDone)
     {
         try
         {
             _quitWhenDone = quitWhenDone;
+            SnapshotDisplay();
+            _forceWindowed = true;
+            PatchGraphicsApply();
             var go = new GameObject("KnockoutStats.AutoScreenshots") { hideFlags = HideFlags.HideAndDontSave };
             DontDestroyOnLoad(go);
             go.AddComponent<AutoScreenshots>();
-            Plugin.Log.LogWarning($"[DEBUG] AUTO SCREENSHOTS ON: waiting for the main menu or a lobby (quit when done: {quitWhenDone}).");
+            Plugin.Log.LogWarning($"[DEBUG] AUTO SCREENSHOTS ON: keeping the game in a {WindowW}x{WindowH} window behind other windows; " +
+                                  $"waiting for the main menu or a lobby (quit when done: {quitWhenDone}). Display at start: {_screenAtStart}.");
         }
         catch (Exception e)
         {
@@ -599,105 +635,188 @@ internal sealed class AutoScreenshots : MonoBehaviour
         }
     }
 
+    private void Update()
+    {
+        if (!_forceWindowed) return;
+        try { KeepWindowed(); }
+        catch (Exception e)
+        {
+            _forceWindowed = false;
+            Plugin.Log.LogError($"[DEBUG] Auto screenshots: keeping the window failed, stopped trying: {e.Message}");
+        }
+    }
+
+    private void OnApplicationQuit()
+    {
+        // Last chance (also when closed by hand mid-run): Unity's screen prefs back to their values at startup.
+        _forceWindowed = false;
+        if (PrefsAtStart.Count > 0) RestorePrefs(null);
+    }
+
     private IEnumerator Start()
     {
         bool hadBackground = Application.runInBackground;
         var shadingEntry = StatsMenu.Instance?.DebugGridShading;
         bool hadShading = shadingEntry?.Value ?? true;
-        string failure = "";
-        try
+
+        // The steps; an error ends them but never skips the restore below.
+        var run = Run();
+        while (true)
         {
-            KeepRendering();
-            if (!PrepareDir()) yield break;
-
-            float deadline = Time.realtimeSinceStartup + SceneTimeoutSeconds;
-            while (!SceneLoaded(MainMenuScene) && !ScoreboardInScene())
+            object? current;
+            try
             {
-                if (Time.realtimeSinceStartup > deadline)
-                {
-                    failure = $"neither the main menu nor a lobby came up within {SceneTimeoutSeconds:0} s";
-                    yield break;
-                }
-                KeepRendering();
-                yield return new WaitForSecondsRealtime(0.5f);
+                if (!run.MoveNext()) break;
+                current = run.Current;
             }
-            Note($"Scene(s): {LoadedScenes()}; lobby scoreboard: {(ScoreboardInScene() ? "yes" : "no")}; screen {Screen.width}x{Screen.height}");
-            yield return new WaitForSecondsRealtime(SettleSeconds);
-            Running = true;
-
-            foreach (var (kind, size, label) in Samples)
+            catch (Exception e)
             {
-                KeepRendering();
-                if (!Step($"sample {label}", () => Plugin.Tracker.InjectSampleLobby(kind, size))) continue;
-                if (!MenuVisible())
-                {
-                    float openBy = Time.realtimeSinceStartup + OpenTimeoutSeconds;
-                    while (!MenuVisible())
-                    {
-                        if (Time.realtimeSinceStartup > openBy)
-                        {
-                            failure = $"the stats menu did not open within {OpenTimeoutSeconds:0} s (see the log)";
-                            yield break;
-                        }
-                        Step("open menu", () => StatsMenu.Instance?.Open());
-                        if (MenuVisible()) break;
-                        yield return new WaitForSecondsRealtime(1f);
-                    }
-                    Note($"menu open; theme completeness {StatsMenu.Instance?.DebugNative?.DebugThemeScore}/{NativeTheme.MaxScore} " +
-                         "(lower than max = some game styles were not found here; see 'Stats menu built' in the log)");
-                    yield return new WaitForSecondsRealtime(1f); // first open: avatars, fade-in
-                }
-
-                yield return StartCoroutine(Shot(StatsModel.TabLobby, CellMode.Both, true, $"lobby-{label}-both"));
-                if (label == "6")
-                {
-                    yield return StartCoroutine(Shot(StatsModel.TabLobby, CellMode.Knockouts, true, "lobby-6-kos"));
-                    yield return StartCoroutine(Shot(StatsModel.TabLobby, CellMode.Both, false, "lobby-6-both-noshading"));
-                }
-                yield return StartCoroutine(Shot(StatsModel.TabRivals, CellMode.Both, true, $"rivals-{label}"));
+                _failure = $"stopped by an error: {e.Message}";
+                Plugin.Log.LogError($"[DEBUG] Auto screenshots failed: {e}");
+                break;
             }
+            yield return current;
+        }
 
-            // Back to the defaults, then the game's own Tab scoreboard (only exists in a lobby).
-            Apply(StatsModel.TabLobby, CellMode.Both, hadShading);
-            Step("close menu", () => StatsMenu.Instance?.Close());
+        Running = false;
+        Step("restore menu", () =>
+        {
+            if (shadingEntry != null && shadingEntry.Value != hadShading) shadingEntry.Value = hadShading;
+            StatsModel.Cells = CellMode.Both;
+            StatsModel.Tab = StatsModel.TabLobby;
+            StatsMenu.Instance?.Close();
+        });
+        yield return new WaitForSecondsRealtime(0.3f);
+
+        // Display back to the user's settings.
+        var target = RestoreTarget();
+        _forceWindowed = false;
+        Step("unpatch", () => _harmony?.UnpatchSelf());
+        if (target != null)
+        {
+            var (mode, w, h) = target.Value;
+            Step($"restore display {mode} {w}x{h}", () => Screen.SetResolution(w, h, mode));
+            // The mode switch may raise the window: keep it behind the others (borderless fullscreen stays there).
+            float until = Time.realtimeSinceStartup + 8f;
+            while (!ScreenIs(mode, w, h) && Time.realtimeSinceStartup < until)
+            {
+                SendToBack(quiet: true);
+                yield return null;
+            }
+            for (int i = 0; i < 10; i++)
+            {
+                SendToBack(quiet: true);
+                yield return null;
+            }
             yield return new WaitForSecondsRealtime(0.5f);
-            if (ScoreboardInScene())
-            {
-                if (Step("show scoreboard", () => ShowScoreboard(true)))
-                {
-                    yield return new WaitForSecondsRealtime(1.5f);
-                    Note($"scoreboard visible: {ScoreboardVisible()}");
-                    yield return new WaitForEndOfFrame();
-                    Capture("scoreboard");
-                    Step("hide scoreboard", () => ShowScoreboard(false));
-                }
-            }
-            else
-            {
-                Note("scoreboard: skipped (the Tab scoreboard only exists in a lobby, not at the main menu)");
-            }
-            _finished = true;
+            SendToBack(quiet: false);
+            Note($"display restored to {mode} {w}x{h}: now {ScreenNow()}{(ScreenIs(mode, w, h) ? "" : " (NOT matching yet)")}");
         }
-        finally
+        else
         {
-            Running = false;
-            Step("restore", () =>
-            {
-                if (shadingEntry != null && shadingEntry.Value != hadShading) shadingEntry.Value = hadShading;
-                StatsModel.Cells = CellMode.Both;
-                StatsModel.Tab = StatsModel.TabLobby;
-                StatsMenu.Instance?.Close();
-            });
-            WriteDone(failure);
-            if (!_quitWhenDone) Application.runInBackground = hadBackground;
+            Note("display: nothing known to restore");
         }
+        RestorePrefs(this);
 
+        WriteDone();
+        if (!_quitWhenDone) Application.runInBackground = hadBackground;
         if (_quitWhenDone)
         {
             Plugin.Log.LogWarning("[DEBUG] Auto screenshots done; quitting ([Debug] AutoScreenshotsQuit = true).");
             yield return new WaitForSecondsRealtime(0.5f);
             Application.Quit();
         }
+    }
+
+    private IEnumerator Run()
+    {
+        KeepRendering();
+        if (!PrepareDir())
+        {
+            _failure = "could not create the output folder";
+            yield break;
+        }
+
+        float deadline = Time.realtimeSinceStartup + SceneTimeoutSeconds;
+        while (!SceneLoaded(MainMenuScene) && !ScoreboardInScene())
+        {
+            if (Time.realtimeSinceStartup > deadline)
+            {
+                _failure = $"neither the main menu nor a lobby came up within {SceneTimeoutSeconds:0} s";
+                yield break;
+            }
+            KeepRendering();
+            yield return new WaitForSecondsRealtime(0.5f);
+        }
+        Note($"Scene(s): {LoadedScenes()}; lobby scoreboard: {(ScoreboardInScene() ? "yes" : "no")}");
+        yield return new WaitForSecondsRealtime(SettleSeconds);
+
+        // The game applies its saved display settings once they are loaded; wait for that (undone by KeepWindowed),
+        // then for the window to be in effect.
+        float settingsBy = Time.realtimeSinceStartup + SettingsTimeoutSeconds;
+        while (_gameApplies == 0 && !GameSettingsReady() && Time.realtimeSinceStartup < settingsBy)
+            yield return new WaitForSecondsRealtime(0.25f);
+        yield return new WaitForSecondsRealtime(1f);
+        float windowBy = Time.realtimeSinceStartup + 10f;
+        while (!ScreenIs(FullScreenMode.Windowed, WindowW, WindowH) && Time.realtimeSinceStartup < windowBy) yield return null;
+        yield return new WaitForSecondsRealtime(0.5f);
+        Note($"display at start: {_screenAtStart}; game's own settings applied {_gameApplies}x " +
+             $"({(_gameDisplay is { } g ? $"fullscreen {g.Fullscreen}, {g.W}x{g.H}" : "not seen")}); " +
+             $"window requests {_windowRequests}, sent behind other windows {_sentBackCount}x; now {ScreenNow()}, foreground: {IsForeground()}");
+        Running = true;
+
+        foreach (var (kind, size, label) in Samples)
+        {
+            KeepRendering();
+            if (!Step($"sample {label}", () => Plugin.Tracker.InjectSampleLobby(kind, size))) continue;
+            if (!MenuVisible())
+            {
+                float openBy = Time.realtimeSinceStartup + OpenTimeoutSeconds;
+                while (!MenuVisible())
+                {
+                    if (Time.realtimeSinceStartup > openBy)
+                    {
+                        _failure = $"the stats menu did not open within {OpenTimeoutSeconds:0} s (see the log)";
+                        yield break;
+                    }
+                    Step("open menu", () => StatsMenu.Instance?.Open());
+                    if (MenuVisible()) break;
+                    yield return new WaitForSecondsRealtime(1f);
+                }
+                Note($"menu open; theme completeness {StatsMenu.Instance?.DebugNative?.DebugThemeScore}/{NativeTheme.MaxScore} " +
+                     "(lower than max = some game styles were not found here; see 'Stats menu built' in the log)");
+                yield return new WaitForSecondsRealtime(1f); // first open: avatars, fade-in
+            }
+
+            yield return StartCoroutine(Shot(StatsModel.TabLobby, CellMode.Both, true, $"lobby-{label}-both"));
+            if (label == "6")
+            {
+                yield return StartCoroutine(Shot(StatsModel.TabLobby, CellMode.Knockouts, true, "lobby-6-kos"));
+                yield return StartCoroutine(Shot(StatsModel.TabLobby, CellMode.Both, false, "lobby-6-both-noshading"));
+            }
+            yield return StartCoroutine(Shot(StatsModel.TabRivals, CellMode.Both, true, $"rivals-{label}"));
+        }
+
+        // Back to the defaults, then the game's own Tab scoreboard (only exists in a lobby).
+        Apply(StatsModel.TabLobby, CellMode.Both, StatsMenu.Instance?.DebugGridShading?.Value ?? true);
+        Step("close menu", () => StatsMenu.Instance?.Close());
+        yield return new WaitForSecondsRealtime(0.5f);
+        if (ScoreboardInScene())
+        {
+            if (Step("show scoreboard", () => ShowScoreboard(true)))
+            {
+                yield return new WaitForSecondsRealtime(1.5f);
+                Note($"scoreboard visible: {ScoreboardVisible()}");
+                yield return new WaitForEndOfFrame();
+                Capture("scoreboard");
+                Step("hide scoreboard", () => ShowScoreboard(false));
+            }
+        }
+        else
+        {
+            Note("scoreboard: skipped (the Tab scoreboard only exists in a lobby, not at the main menu)");
+        }
+        _finished = true;
     }
 
     /// <summary>Sets the menu state, waits until it is shown (rebuilt, faded in), then captures the frame.</summary>
@@ -737,12 +856,19 @@ internal sealed class AutoScreenshots : MonoBehaviour
             tex = ScreenCapture.CaptureScreenshotAsTexture();
             // The back buffer's alpha is not meaningful; keep the PNG opaque.
             var pixels = tex.GetPixels32();
-            for (int i = 0; i < pixels.Length; i++) pixels[i].a = 255;
+            bool varied = false;
+            var first = pixels.Length > 0 ? pixels[0] : default;
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                pixels[i].a = 255;
+                if (!varied && (pixels[i].r != first.r || pixels[i].g != first.g || pixels[i].b != first.b)) varied = true;
+            }
             tex.SetPixels32(pixels);
             var path = Path.Combine(_dir, name + ".png");
             File.WriteAllBytes(path, tex.EncodeToPNG());
             _saved++;
-            Note($"{name}.png ({tex.width}x{tex.height})");
+            if (!varied) _failed++;
+            Note($"{name}.png ({tex.width}x{tex.height}{(varied ? "" : ", BLANK: one colour only")}; foreground: {IsForeground()})");
         }
         catch (Exception e)
         {
@@ -754,6 +880,223 @@ internal sealed class AutoScreenshots : MonoBehaviour
             if (tex != null) Destroy(tex);
         }
     }
+
+    // ---------------------------------------------------------------- display
+
+    private static void SnapshotDisplay()
+    {
+        _screenAtStart = ScreenNow();
+        PrefsAtStart.Clear();
+        foreach (var key in ScreenPrefKeys)
+            if (PlayerPrefs.HasKey(key)) PrefsAtStart[key] = PlayerPrefs.GetInt(key);
+        _screenAtStart += "; Unity prefs: " + PrefsText(PrefsAtStart);
+    }
+
+    private static string PrefsText(Dictionary<string, int> prefs)
+    {
+        if (prefs.Count == 0) return "none";
+        var parts = new List<string>();
+        foreach (var kv in prefs) parts.Add($"{kv.Key.Replace("Screenmanager ", "")}={kv.Value}");
+        return string.Join(", ", parts);
+    }
+
+    /// <summary>Keeps a 1920x1080 window (re-requested when anything changed it) and, once it is in effect, sends it to the back.</summary>
+    private static void KeepWindowed()
+    {
+        if (!ScreenIs(FullScreenMode.Windowed, WindowW, WindowH))
+        {
+            _sentBack = false;
+            if (Time.realtimeSinceStartup - _lastWindowRequest < 0.25f) return; // a request is still being applied
+            _lastWindowRequest = Time.realtimeSinceStartup;
+            _windowRequests++;
+            if (_windowRequests <= 10)
+                Plugin.Log.LogInfo($"[DEBUG] Auto screenshots: display is {ScreenNow()}, requesting a {WindowW}x{WindowH} window ({_windowRequests}).");
+            Screen.SetResolution(WindowW, WindowH, FullScreenMode.Windowed);
+            return;
+        }
+        if (!_sentBack && Time.realtimeSinceStartup - _lastWindowRequest > 0.25f)
+        {
+            _sentBack = true;
+            if (SendToBack()) _sentBackCount++;
+        }
+    }
+
+    private static void PatchGraphicsApply()
+    {
+        try
+        {
+            _harmony = new Harmony(MyPluginInfo.PLUGIN_GUID + ".autoscreenshots");
+            PatchGraphicsApplyCore(_harmony);
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogWarning($"[DEBUG] Auto screenshots: could not hook the game's display settings ({e.Message}); the window is still re-checked every frame.");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void PatchGraphicsApplyCore(Harmony harmony)
+    {
+        var target = AccessTools.Method(typeof(GameSettings.GraphicsSettings), nameof(GameSettings.GraphicsSettings.Apply));
+        harmony.Patch(target, postfix: new HarmonyMethod(typeof(AutoScreenshots), nameof(AfterGraphicsApply)));
+    }
+
+    /// <summary>The game applied its display settings: remember them (restored at the end) and keep our window.</summary>
+    private static void AfterGraphicsApply(GameSettings.GraphicsSettings __instance)
+    {
+        try
+        {
+            _gameApplies++;
+            _gameDisplay = (__instance.fullscreen, __instance.screenWidth, __instance.screenHeight);
+            Plugin.Log.LogInfo($"[DEBUG] Auto screenshots: the game applied its display settings (fullscreen {__instance.fullscreen}, " +
+                               $"{__instance.screenWidth}x{__instance.screenHeight}); keeping the {WindowW}x{WindowH} window.");
+            if (_forceWindowed)
+            {
+                _lastWindowRequest = Time.realtimeSinceStartup;
+                _sentBack = false;
+                Screen.SetResolution(WindowW, WindowH, FullScreenMode.Windowed); // the last request this frame wins
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogWarning($"[DEBUG] Auto screenshots: display settings hook failed: {e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// What to restore: the game's own settings as it applied them (that is what it applies on every start), with
+    /// Unity's saved fullscreen mode when both are fullscreen; without them, Unity's saved prefs.
+    /// </summary>
+    private static (FullScreenMode Mode, int W, int H)? RestoreTarget()
+    {
+        PrefsAtStart.TryGetValue("Screenmanager Fullscreen mode", out int savedMode);
+        bool haveSavedMode = PrefsAtStart.ContainsKey("Screenmanager Fullscreen mode");
+        if (_gameDisplay is { } g && g.W > 0 && g.H > 0)
+        {
+            var mode = !g.Fullscreen ? FullScreenMode.Windowed
+                : haveSavedMode && savedMode is 0 or 1 ? (FullScreenMode)savedMode : FullScreenMode.FullScreenWindow;
+            return (mode, g.W, g.H);
+        }
+        if (haveSavedMode && PrefsAtStart.TryGetValue("Screenmanager Resolution Width", out int w) &&
+            PrefsAtStart.TryGetValue("Screenmanager Resolution Height", out int h) && w > 0 && h > 0)
+            return ((FullScreenMode)savedMode, w, h);
+        return null;
+    }
+
+    /// <summary>Puts Unity's screen prefs (registry) back to their values at startup and saves them.</summary>
+    private static void RestorePrefs(AutoScreenshots? run)
+    {
+        try
+        {
+            var changed = new Dictionary<string, int>();
+            foreach (var kv in PrefsAtStart)
+            {
+                int now = PlayerPrefs.GetInt(kv.Key, int.MinValue);
+                if (now != kv.Value) changed[kv.Key] = now;
+                PlayerPrefs.SetInt(kv.Key, kv.Value);
+            }
+            PlayerPrefs.Save();
+            string text = changed.Count == 0
+                ? "Unity screen prefs unchanged from startup (saved again as they were)"
+                : $"Unity screen prefs had changed ({PrefsText(changed)}); put back to the startup values ({PrefsText(PrefsAtStart)})";
+            if (run != null) run.Note(text);
+            else Plugin.Log.LogInfo($"[DEBUG] Auto screenshots: {text}");
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogError($"[DEBUG] Auto screenshots: could not restore Unity's screen prefs: {e.Message}");
+        }
+    }
+
+    private static bool ScreenIs(FullScreenMode mode, int w, int h) =>
+        Screen.fullScreenMode == mode && Screen.width == w && Screen.height == h;
+
+    private static string ScreenNow() => $"{Screen.fullScreenMode} {Screen.width}x{Screen.height}";
+
+    private static bool GameSettingsReady()
+    {
+        try { return GameSettingsInitialized(); }
+        catch (Exception) { return true; } // can't tell: don't wait
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool GameSettingsInitialized() => GameSettings.IsInitialized;
+
+    // Win32: our own top-level Unity window, moved to the bottom of the z-order without activating it (not
+    // minimised: a minimised window doesn't render).
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, StringBuilder name, int max);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentProcessId();
+
+    private static readonly IntPtr HwndBottom = new(1);
+    private const uint SwpNoSize = 0x0001, SwpNoMove = 0x0002, SwpNoActivate = 0x0010;
+    private static IntPtr _window;
+    private static EnumWindowsProc? _enumCallback; // kept alive while native code calls it
+
+    private static IntPtr OwnWindow()
+    {
+        if (_window != IntPtr.Zero) return _window;
+        if (Application.platform != RuntimePlatform.WindowsPlayer) return IntPtr.Zero;
+        uint pid = GetCurrentProcessId();
+        IntPtr found = IntPtr.Zero;
+        var name = new StringBuilder(64);
+        _enumCallback = (hWnd, _) =>
+        {
+            GetWindowThreadProcessId(hWnd, out uint owner);
+            if (owner != pid || !IsWindowVisible(hWnd)) return true;
+            name.Length = 0;
+            GetClassName(hWnd, name, name.Capacity);
+            if (name.ToString() != "UnityWndClass") return true;
+            found = hWnd;
+            return false;
+        };
+        EnumWindows(_enumCallback, IntPtr.Zero);
+        _window = found;
+        return found;
+    }
+
+    private static bool SendToBack(bool quiet = false)
+    {
+        try
+        {
+            var hWnd = OwnWindow();
+            if (hWnd == IntPtr.Zero)
+            {
+                Plugin.Log.LogWarning("[DEBUG] Auto screenshots: game window not found; it stays where it is.");
+                return false;
+            }
+            bool ok = SetWindowPos(hWnd, HwndBottom, 0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate);
+            if (!ok) _window = IntPtr.Zero; // look it up again next time
+            if (!quiet) Plugin.Log.LogInfo($"[DEBUG] Auto screenshots: window sent behind other windows ({(ok ? "ok" : "SetWindowPos failed")}).");
+            return ok;
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogWarning($"[DEBUG] Auto screenshots: could not send the window back: {e.Message}");
+            return false;
+        }
+    }
+
+    private static string IsForeground()
+    {
+        try
+        {
+            var hWnd = OwnWindow();
+            return hWnd == IntPtr.Zero ? "unknown" : GetForegroundWindow() == hWnd ? "yes" : "no";
+        }
+        catch (Exception)
+        {
+            return "unknown";
+        }
+    }
+
+    // ---------------------------------------------------------------- output and helpers
 
     private bool PrepareDir()
     {
@@ -771,19 +1114,19 @@ internal sealed class AutoScreenshots : MonoBehaviour
         }
     }
 
-    private void WriteDone(string failure)
+    private void WriteDone()
     {
         if (_dir.Length == 0) return;
         try
         {
             string status = _finished && _failed == 0 ? "OK" : _finished ? "DONE WITH ERRORS" : "FAILED";
-            if (!_finished && failure.Length == 0) failure = "stopped early (see the log)";
+            if (!_finished && _failure.Length == 0) _failure = "stopped early (see the log)";
             var text = new StringBuilder();
-            text.AppendLine($"{status}: {_saved} captures, {_failed} failed{(failure.Length > 0 ? " - " + failure : "")}");
+            text.AppendLine($"{status}: {_saved} captures, {_failed} failed{(_failure.Length > 0 ? " - " + _failure : "")}");
             text.AppendLine($"KnockoutStats {MyPluginInfo.PLUGIN_VERSION} (Debug), {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
             text.Append(_report);
             File.WriteAllText(Path.Combine(_dir, "done.txt"), text.ToString(), new UTF8Encoding(false));
-            Plugin.Log.LogInfo($"[DEBUG] Auto screenshots {status}: {_saved} captures, {_failed} failed{(failure.Length > 0 ? " - " + failure : "")}. {_dir}");
+            Plugin.Log.LogInfo($"[DEBUG] Auto screenshots {status}: {_saved} captures, {_failed} failed{(_failure.Length > 0 ? " - " + _failure : "")}. {_dir}");
         }
         catch (Exception e)
         {

@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>KnockoutStats</AssemblyName>
     <RootNamespace>KnockoutStats</RootNamespace>
-    <Version>0.6.4</Version>
+    <Version>0.6.5</Version>
 
     <!-- Consumed by BepInEx.PluginInfoProps to generate the MyPluginInfo class. -->
     <BepInExPluginGuid>com.matias.sbg.knockoutstats</BepInExPluginGuid>
