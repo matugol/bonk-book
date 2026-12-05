@@ -60,15 +60,18 @@ internal sealed class NativeStatsMenu
     private const float RivalsHeaderY = CardY + CardH + 12f, RivalsHeaderH = 40f;
     private const float RivalsY = RivalsHeaderY + RivalsHeaderH;
 
-    // lobby grid: sized to the lobby (2-16 players) and centred in the space below the control row
+    // lobby grid: sized to the lobby (2-16 players), top-aligned under the control row and centred horizontally
     private const float CellModeW = 110f, ShadingW = 200f;
     private const float MatrixNameW = 300f;
-    private const float MatrixHeaderY = ControlsY + ControlH + 8f, MatrixHeaderH = 78f;
+    private const float MatrixHeaderY = ControlsY + ControlH + 12f, MatrixHeaderH = 78f; // same margin as the Rivals cards
     private const float MatrixY = MatrixHeaderY + MatrixHeaderH;
     private const float MatrixBottom = PanelH - FooterH - 8f;
     private const float MatrixRowsMaxH = MatrixBottom - MatrixY;
     private const float CellPadX = 6f; // text inset inside each grid cell, left and right
-    /// <summary>Gap before the Total column / above the Total row, with a <see cref="DividerW"/> line in its middle.</summary>
+    /// <summary>
+    /// Gap before the Total column, with the vertical <see cref="DividerW"/> line in its middle. The horizontal line
+    /// above the Total row has no gap: it sits flush under the last player row. Together they form one corner.
+    /// </summary>
     private const float TotalGap = 10f, DividerW = 2f;
     private const float GridRowMin = 34f, GridCellMin = 64f; // 16 players still fit unscrolled
     /// <summary>
@@ -1405,24 +1408,26 @@ internal sealed class NativeStatsMenu
         var t = _theme;
         // Every lobby uses the max row/cell size (GridRowMax / GridCellMax) unless its players don't fit; then
         // rows, cells, the name column and fonts shrink, so up to 16 players fit without scrolling (rows only scroll
-        // from 17, as a last resort). The totals count as one extra row and column (plus the divider gap). The block
-        // (header + rows) is centred in the space between the controls and the footer.
+        // from 17, as a last resort). The totals count as one extra row and column (plus the divider gap / line). The
+        // block (header + rows) is top-aligned a fixed margin under the control row (same y for every lobby size) and
+        // centred horizontally; spare height stays at the bottom.
         int slots = n + 1;
-        float rowH = Mathf.Clamp(Mathf.Floor((MatrixRowsMaxH - TotalGap) / slots), GridRowMin, GridRowMax);
+        float rowH = Mathf.Clamp(Mathf.Floor((MatrixRowsMaxH - DividerW) / slots), GridRowMin, GridRowMax);
         float nameW = Mathf.Round(Mathf.Lerp(MatrixNameW, 230f, Mathf.InverseLerp(8f, 16f, n)));
         float cellW = Mathf.Clamp(Mathf.Floor((RightW - ScrollbarW - 60f - nameW - TotalGap) / slots), GridCellMin, GridCellMax);
         float totalX = nameW + n * cellW + TotalGap;      // left edge of the Total column
         float dividerX = nameW + n * cellW + TotalGap / 2f - DividerW / 2f;
         float gridW = totalX + cellW + 12f;
-        float rowsH = Mathf.Min(n * rowH + TotalGap + rowH, MatrixRowsMaxH);
+        float rowsH = Mathf.Min(n * rowH + DividerW + rowH, MatrixRowsMaxH);
         float x0 = Mathf.Max(0f, Mathf.Floor((RightW - gridW - ScrollbarW) / 2f));
-        float y0 = MatrixHeaderY + Mathf.Max(0f, Mathf.Floor((MatrixBottom - MatrixHeaderY - MatrixHeaderH - rowsH) / 2f));
+        const float y0 = MatrixHeaderY;
         _matrixHeader.At(x0, y0, gridW, MatrixHeaderH);
         _matrixArea.At(x0, y0 + MatrixHeaderH, gridW + ScrollbarW, rowsH);
         _matrixContent.anchoredPosition = Vector2.zero;
 
         var highlight = new Color(t.Accent.r, t.Accent.g, t.Accent.b, 0.55f);
         var dividerColor = Color.Lerp(t.Panel.Color, t.Muted, 0.6f);
+        var totalStripe = TotalRowStripe(t);
         var headerStyle = t.ColumnHeader.With(size: Mathf.Min(22f, t.ColumnHeader.Size));
         var corner = UiKit.Text(_matrixHeader, "Corner", "attacker \\ victim", t.ColumnHeader.With(size: 20f, style: FontStyles.Normal),
             TextAlignmentOptions.BottomLeft, 12f);
@@ -1478,17 +1483,23 @@ internal sealed class NativeStatsMenu
         for (int r = 0; r <= n; r++)
         {
             bool totalRow = r == n;
-            // The Total row sits below a gap with a horizontal divider in it, on the plain panel.
-            float top = totalRow ? TotalGap : 0f;
-            var rowColor = totalRow ? t.Panel.Color : _lobby[r].IsLocal ? t.LocalRow : t.RowColors[r % t.RowColors.Length];
+            // The Total row starts with the horizontal divider (flush under the last player row), then a faint stripe
+            // like the alternating rows. Its container itself is transparent.
+            float top = totalRow ? DividerW : 0f;
+            var rowColor = totalRow ? totalStripe : _lobby[r].IsLocal ? t.LocalRow : t.RowColors[r % t.RowColors.Length];
             var row = RowBase(_matrixContent, rowH + top, totalRow ? new Color(1f, 1f, 1f, 0f) : rowColor);
+            if (totalRow)
+            {
+                UiKit.Image(row, "Stripe", new SpriteStyle(null, totalStripe)).rectTransform.At(0f, top, gridW, rowH);
+                // From the rows' left edge to the right edge of the vertical line: the corner around the grid body.
+                Divider(row, 0f, 0f, dividerX + DividerW, DividerW, dividerColor);
+            }
             var head = UiKit.Image(row, "Head", new SpriteStyle(UiKit.RoundedSprite, highlight));
             head.rectTransform.At(16f, top + 3f, nameW - 22f, rowH - 6f);
             head.enabled = false;
             _rowHeads.Add(head);
             if (totalRow)
             {
-                Divider(row, 16f, (TotalGap - DividerW) / 2f, gridW - 28f, DividerW, dividerColor);
                 UiKit.Text(row, "Name", "Total", nameStyle, TextAlignmentOptions.Left, 12f).rectTransform.At(nameX, top, nameW - nameX - 8f, rowH);
             }
             else
@@ -1541,6 +1552,25 @@ internal sealed class NativeStatsMenu
                 label.rectTransform.Fill(CellPadX, 2f, CellPadX, 2f);
             }
         }
+    }
+
+    /// <summary>
+    /// Background of the Lobby grid's Total row: the alternating row colour that stands out most from the panel
+    /// (the faint stripe), so the row reads as part of the table. Falls back to a faint tint of the panel.
+    /// </summary>
+    private static Color TotalRowStripe(NativeTheme t)
+    {
+        var panel = t.Panel.Color;
+        Color best = panel;
+        float bestDiff = 0f;
+        foreach (var c in t.RowColors)
+        {
+            float diff = Mathf.Abs(c.r - panel.r) + Mathf.Abs(c.g - panel.g) + Mathf.Abs(c.b - panel.b);
+            if (diff > bestDiff) { bestDiff = diff; best = c; }
+        }
+        if (bestDiff < 0.01f) best = Color.Lerp(panel, t.Muted, 0.08f);
+        best.a = 1f;
+        return best;
     }
 
     private static void Divider(Transform parent, float x, float y, float w, float h, Color color) =>
