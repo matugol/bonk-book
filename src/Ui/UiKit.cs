@@ -145,7 +145,7 @@ internal static class UiKit
         t.fontStyle = style.Style;
         t.alignment = align;
         t.textWrappingMode = TextWrappingModes.NoWrap;
-        t.overflowMode = TextOverflowModes.Ellipsis;
+        t.overflowMode = TextOverflowModes.Truncate; // the game font has no ellipsis glyph; TMP would fall back to this and log a warning per text
         t.richText = true;
         t.raycastTarget = false;
         if (minAutoSize > 0f)
