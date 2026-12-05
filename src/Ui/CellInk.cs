@@ -52,26 +52,42 @@ internal static class CellInk
     {
         string p = Hex(primary), s = Hex(secondary);
         string N(int v) => v > 0 ? $"<color={p}><b>{Compact(v)}</b></color>" : $"<color={s}>0</color>";
-        // Big numbers ("1234/567"): full spaces would cost too much width; keep a small gap around the "/" instead.
-        string sep = Digits(knockouts) + Digits(eliminations) > 5 ? "<space=0.12em>/<space=0.12em>" : " / ";
         return mode switch
         {
             CellMode.Knockouts => N(knockouts),
             CellMode.Eliminations => N(eliminations),
-            _ => $"{N(knockouts)}<color={s}>{sep}</color>{N(eliminations)}",
+            _ => $"{N(knockouts)}<color={s}> / </color>{N(eliminations)}",
         };
     }
 
-    /// <summary>Up to 9999 as is; 10000+ as "12.3k" / "123k" so a cell never needs more than 4-5 characters per side.</summary>
+    /// <summary>
+    /// Up to 999 as is; from 1000 abbreviated, so a cell never needs more than 5 characters per side: 9641 = "9.6k",
+    /// 12673 = "12.7k", 123456 = "123k", 1234567 = "1.2M".
+    /// </summary>
     public static string Compact(int v)
     {
-        if (v < 10000) return v.ToString();
-        if (v < 100000) return (v / 1000f).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "k";
-        if (v < 1000000) return (v / 1000) + "k";
-        return (v / 1000000f).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "M";
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        if (v < 1000) return v.ToString(inv);
+        if (v < 100000) return (v / 1000f).ToString("0.#", inv) + "k";
+        if (v < 1000000) return (v / 1000).ToString(inv) + "k";
+        return (v / 1000000f).ToString("0.#", inv) + "M";
     }
 
-    private static int Digits(int v) => v < 10 ? 1 : v < 100 ? 2 : v < 1000 ? 3 : v < 10000 ? 4 : 5;
+    /// <summary>
+    /// The exact values ("9,641 / 168" in Both mode) when the cell text abbreviates any of them, else null (no
+    /// tooltip needed).
+    /// </summary>
+    public static string? ExactIfAbbreviated(int knockouts, int eliminations, CellMode mode)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        string F(int v) => v.ToString("N0", inv);
+        return mode switch
+        {
+            CellMode.Knockouts => knockouts >= 1000 ? F(knockouts) : null,
+            CellMode.Eliminations => eliminations >= 1000 ? F(eliminations) : null,
+            _ => knockouts >= 1000 || eliminations >= 1000 ? $"{F(knockouts)} / {F(eliminations)}" : null,
+        };
+    }
 
     /// <summary><paramref name="color"/>, darkened or lightened just enough to reach <paramref name="min"/>:1 on the background.</summary>
     public static Color Readable(Color color, Color background, float min)

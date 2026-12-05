@@ -81,6 +81,10 @@ internal sealed class NativeStatsMenu
     private const float GridRowMax = 75f, GridCellMax = 145f;
     /// <summary>Fonts and avatars at the max size, relative to the earlier 93 px rows they were designed for (~0.81).</summary>
     private const float GridContentScale = GridRowMax / 93f;
+    /// <summary>Lobby grid name font (row and column headers) relative to the cell number font.</summary>
+    private const float GridNameToNumber = 0.9f;
+    /// <summary>Hover tooltip with the exact values of an abbreviated grid cell.</summary>
+    private const float TooltipSize = 22f, TooltipPadX = 12f, TooltipPadY = 6f;
 
     // Tabs by logical index (StatsModel.TabLobby / TabRivals); left to right as listed. Colours follow the position.
     private static readonly string[] TabNames = { "Lobby", "Rivals" };
@@ -170,6 +174,12 @@ internal sealed class NativeStatsMenu
     private readonly List<Image> _colHeads = new();
     private readonly List<(RectTransform Rect, int R, int C)> _cellRects = new();
     private int _hoverR = -1, _hoverC = -1;
+    private string?[,]? _cellExact;           // exact values of cells shown abbreviated (null: not abbreviated)
+    private RectTransform? _tooltip;
+    private TextMeshProUGUI? _tooltipText;
+    private TextMeshProUGUI? _measure;        // hidden, measures cell text widths (FitTotalColumn)
+    private TMP_FontAsset? _measureFont;
+    private readonly Dictionary<(string Text, FontStyles Style), float> _widthCache = new();
 
     private TMP_Text _footer = null!;
 
@@ -196,6 +206,26 @@ internal sealed class NativeStatsMenu
 
     /// <summary>Debug build: completeness of the theme the menu was built with (see NativeTheme.MaxScore).</summary>
     internal int DebugThemeScore => _builtScore;
+
+    /// <summary>
+    /// Debug build: hover a player cell whose value is abbreviated (prefers rows below the first), as the mouse
+    /// would, so the tooltip shows. Returns the cell ("row,col") or null if there is none.
+    /// </summary>
+    internal string? DebugHoverAbbreviated()
+    {
+        var exact = _cellExact;
+        if (exact == null) return null;
+        int n = exact.GetLength(0) - 1;
+        for (int pass = 0; pass < 2; pass++)
+        for (int r = pass == 0 ? 1 : 0; r < (pass == 0 ? n : 1); r++)
+        for (int c = 0; c < n; c++)
+        {
+            if (exact[r, c] == null) continue;
+            SetHover(r, c);
+            return $"{r},{c}";
+        }
+        return null;
+    }
 #endif
 
     // ---------------------------------------------------------------- open / close
@@ -1405,6 +1435,8 @@ internal sealed class NativeStatsMenu
         _colHeads.Clear();
         _cellRects.Clear();
         _hoverR = _hoverC = -1;
+        _cellExact = null;
+        if (_tooltip != null) _tooltip.gameObject.SetActive(false);
         bool show = n >= 2;
         _matrixEmpty.gameObject.SetActive(inLobby && !show);
         _matrixEmpty.text = "Waiting for other players to join.";
@@ -1429,45 +1461,12 @@ internal sealed class NativeStatsMenu
         float rowH = Mathf.Clamp(Mathf.Floor((MatrixRowsMaxH - DividerW) / slots), GridRowMin, GridRowMax);
         float nameW = Mathf.Round(Mathf.Lerp(MatrixNameW, 230f, Mathf.InverseLerp(8f, 16f, n)));
         float cellW = Mathf.Clamp(Mathf.Floor((RightW - ScrollbarW - 60f - nameW - TotalGap) / slots), GridCellMin, GridCellMax);
-        float totalX = nameW + n * cellW + TotalGap;      // left edge of the Total column
-        float dividerX = nameW + n * cellW + TotalGap / 2f - DividerW / 2f;
-        float gridW = totalX + cellW + 12f;
         float rowsH = Mathf.Min(n * rowH + DividerW + rowH, MatrixRowsMaxH);
-        float x0 = Mathf.Max(0f, Mathf.Floor((RightW - gridW - ScrollbarW) / 2f));
-        const float y0 = MatrixHeaderY;
-        _matrixHeader.At(x0, y0, gridW, MatrixHeaderH);
-        _matrixArea.At(x0, y0 + MatrixHeaderH, gridW + ScrollbarW, rowsH);
-        _matrixContent.anchoredPosition = Vector2.zero;
 
         var highlight = new Color(t.Accent.r, t.Accent.g, t.Accent.b, 0.55f);
         var dividerColor = Color.Lerp(t.Panel.Color, t.Muted, 0.6f);
-        var totalStripe = TotalRowStripe(t);
-        var headerStyle = t.ColumnHeader.With(size: Mathf.Min(22f, t.ColumnHeader.Size));
-        var corner = UiKit.Text(_matrixHeader, "Corner", "attacker \\ victim", t.ColumnHeader.With(size: 20f, style: FontStyles.Normal),
-            TextAlignmentOptions.BottomLeft, 12f);
-        corner.color = t.Muted;
-        corner.rectTransform.At(36f, 0f, nameW - 46f, MatrixHeaderH - 8f);
-        for (int c = 0; c <= n; c++)
-        {
-            bool total = c == n;
-            float x = total ? totalX : nameW + c * cellW;
-            var head = UiKit.Image(_matrixHeader, "Head", new SpriteStyle(UiKit.RoundedSprite, highlight));
-            head.rectTransform.At(x + 3f, 0f, cellW - 6f, MatrixHeaderH - 2f);
-            head.enabled = false;
-            _colHeads.Add(head);
-            if (total)
-            {
-                UiKit.Text(_matrixHeader, "Total", "Total", headerStyle.With(style: FontStyles.Bold), TextAlignmentOptions.Center, 11f)
-                    .rectTransform.At(x + 2f, 44f, cellW - 4f, 30f);
-                continue;
-            }
-            var p = _lobby[c];
-            float headAvatarW = Mathf.Round(64f * GridContentScale), headAvatarH = Mathf.Round(44f * GridContentScale);
-            Avatar(_matrixHeader, p.Icon, x + (cellW - headAvatarW) / 2f, 44f - headAvatarH, headAvatarW, headAvatarH);
-            UiKit.Text(_matrixHeader, "Name", Escape(p.Name), headerStyle, TextAlignmentOptions.Center, 11f)
-                .rectTransform.At(x + 2f, 44f, cellW - 4f, 30f);
-        }
-        Divider(_matrixHeader, dividerX, 0f, DividerW, MatrixHeaderH, dividerColor);
+        var totalTint = TotalRowTint(t);
+        Color RowColor(int r) => r == n ? totalTint : _lobby[r].IsLocal ? t.LocalRow : t.RowColors[r % t.RowColors.Length];
 
         // Values, totals (within this lobby) and the heat scale (max off-diagonal value in this view; totals unshaded).
         var kos = new int[slots, slots];
@@ -1487,24 +1486,95 @@ internal sealed class NativeStatsMenu
             max = Mathf.Max(max, StatsModel.HeatValue(k, e));
         }
 
-        float avatarH = Mathf.Min(rowH - 4f, 60f * GridContentScale);
+        // Fonts and avatars follow the row height: at the max size the names roughly match the cell numbers.
+        // auto-size (min 8) shrinks the numbers further for long values; names shrink (min 12) only when they don't fit.
+        float numberSize = t.Number.Size * Mathf.Clamp(rowH / 48f, 0.75f, 1.3f * GridContentScale);
+        float nameSize = Mathf.Round(numberSize * GridNameToNumber);
+        float avatarH = Mathf.Min(rowH - 4f, Mathf.Max(60f * GridContentScale, Mathf.Round(rowH * 0.78f)));
         float avatarW = 64f * avatarH / 44f;
         float nameX = 24f + avatarW + 8f;
-        // auto-size (min 8) shrinks further for long values
-        float numberSize = t.Number.Size * Mathf.Clamp(rowH / 48f, 0.75f, 1.3f * GridContentScale);
-        var nameStyle = t.Row.With(size: t.Row.Size * GridContentScale);
+        var nameStyle = t.Row.With(size: nameSize);
+        var headerStyle = t.ColumnHeader.With(size: nameSize);
+
+        // Cell contents first (they don't depend on the column widths): background, ink, text and, for values shown
+        // abbreviated (1000+), the exact numbers for the hover tooltip.
+        var fills = new Color?[slots, slots];
+        var inks = new Color[slots, slots];
+        var texts = new string[slots, slots];
+        _cellExact = new string?[slots, slots];
+        for (int r = 0; r <= n; r++)
+        for (int c = 0; c <= n; c++)
+        {
+            if (r == c) continue; // diagonal (and the blank corner)
+            bool total = r == n || c == n;
+            int k = kos[r, c], e = elims[r, c];
+            int heat = StatsModel.HeatValue(k, e);
+            bool filled = !total && shading && heat > 0 && max > 0;
+            if (filled) fills[r, c] = HeatColor((float)heat / max);
+            // Ink from what is really behind the text: the heat colour, or the row when unshaded.
+            var (primary, secondary) = CellInk.For(fills[r, c] ?? RowColor(r), t.Row.Color, Color.white);
+            inks[r, c] = primary;
+            texts[r, c] = CellInk.Text(k, e, StatsModel.Cells, primary, secondary);
+            _cellExact[r, c] = CellInk.ExactIfAbbreviated(k, e, StatsModel.Cells);
+        }
+
+        // Column widths: the Total column takes extra width from the player columns only when its widest total would
+        // otherwise auto-shrink below the font of the player cells (their 90th-percentile width); the grid itself
+        // keeps its size.
+        var (playerW, totalW) = FitTotalColumn(n, cellW, numberSize, kos, elims);
+        float totalX = nameW + n * playerW + TotalGap;      // left edge of the Total column
+        float dividerX = nameW + n * playerW + TotalGap / 2f - DividerW / 2f;
+        float gridW = totalX + totalW + 12f;
+        float ColX(int c) => c == n ? totalX : nameW + c * playerW;
+        float ColW(int c) => c == n ? totalW : playerW;
+
+        float x0 = Mathf.Max(0f, Mathf.Floor((RightW - gridW - ScrollbarW) / 2f));
+        const float y0 = MatrixHeaderY;
+        _matrixHeader.At(x0, y0, gridW, MatrixHeaderH);
+        _matrixArea.At(x0, y0 + MatrixHeaderH, gridW + ScrollbarW, rowsH);
+        _matrixContent.anchoredPosition = Vector2.zero;
+
+        // Header: avatar above the name, both sized like the row headers (the header height is fixed).
+        var corner = UiKit.Text(_matrixHeader, "Corner", "attacker \\ victim", t.ColumnHeader.With(size: 20f, style: FontStyles.Normal),
+            TextAlignmentOptions.BottomLeft, 12f);
+        corner.color = t.Muted;
+        corner.rectTransform.At(36f, 0f, nameW - 46f, MatrixHeaderH - 8f);
+        const float headNameY = 42f;
+        float headAvatarH = Mathf.Round(Mathf.Lerp(36f, 40f, Mathf.InverseLerp(GridCellMin, GridCellMax, playerW)));
+        float headAvatarW = Mathf.Min(Mathf.Round(64f * headAvatarH / 44f), playerW - 8f);
+        for (int c = 0; c <= n; c++)
+        {
+            bool total = c == n;
+            float x = ColX(c), w = ColW(c);
+            var head = UiKit.Image(_matrixHeader, "Head", new SpriteStyle(UiKit.RoundedSprite, highlight));
+            head.rectTransform.At(x + 3f, 0f, w - 6f, MatrixHeaderH - 2f);
+            head.enabled = false;
+            _colHeads.Add(head);
+            if (total)
+            {
+                UiKit.Text(_matrixHeader, "Total", "Total", headerStyle.With(style: FontStyles.Bold), TextAlignmentOptions.Center, 11f)
+                    .rectTransform.At(x + 2f, headNameY, w - 4f, MatrixHeaderH - headNameY - 2f);
+                continue;
+            }
+            var p = _lobby[c];
+            Avatar(_matrixHeader, p.Icon, x + (w - headAvatarW) / 2f, headNameY - 1f - headAvatarH, headAvatarW, headAvatarH);
+            UiKit.Text(_matrixHeader, "Name", Escape(p.Name), headerStyle, TextAlignmentOptions.Center, 11f)
+                .rectTransform.At(x + 2f, headNameY, w - 4f, MatrixHeaderH - headNameY - 2f);
+        }
+        Divider(_matrixHeader, dividerX, 0f, DividerW, MatrixHeaderH, dividerColor);
+
         _gridRings = new Image?[slots, slots];
         for (int r = 0; r <= n; r++)
         {
             bool totalRow = r == n;
-            // The Total row starts with the horizontal divider (flush under the last player row), then a faint stripe
-            // like the alternating rows. Its container itself is transparent.
+            // The Total row starts with the horizontal divider (flush under the last player row), then its own tint
+            // (never the same as a player row). Its container itself is transparent.
             float top = totalRow ? DividerW : 0f;
-            var rowColor = totalRow ? totalStripe : _lobby[r].IsLocal ? t.LocalRow : t.RowColors[r % t.RowColors.Length];
+            var rowColor = RowColor(r);
             var row = RowBase(_matrixContent, rowH + top, totalRow ? new Color(1f, 1f, 1f, 0f) : rowColor);
             if (totalRow)
             {
-                UiKit.Image(row, "Stripe", new SpriteStyle(null, totalStripe)).rectTransform.At(0f, top, gridW, rowH);
+                UiKit.Image(row, "Tint", new SpriteStyle(null, totalTint)).rectTransform.At(0f, top, gridW, rowH);
                 // From the rows' left edge to the right edge of the vertical line: the corner around the grid body.
                 Divider(row, 0f, 0f, dividerX + DividerW, DividerW, dividerColor);
             }
@@ -1530,7 +1600,7 @@ internal sealed class NativeStatsMenu
                 bool totalCol = c == n;
                 if (totalRow && totalCol) continue; // corner stays blank
                 var cell = UiKit.Image(row, "Cell", new SpriteStyle(UiKit.RoundedSprite, new Color(1f, 1f, 1f, 0f)));
-                cell.rectTransform.At((totalCol ? totalX : nameW + c * cellW) + 3f, top + 3f, cellW - 6f, rowH - 6f);
+                cell.rectTransform.At(ColX(c) + 3f, top + 3f, ColW(c) - 6f, rowH - 6f);
                 _cellRects.Add((cell.rectTransform, r, c));
                 string text = "";
                 var ink = t.Row.Color;
@@ -1544,14 +1614,9 @@ internal sealed class NativeStatsMenu
                 }
                 else
                 {
-                    int k = kos[r, c], e = elims[r, c];
-                    int heat = StatsModel.HeatValue(k, e);
-                    bool filled = !total && shading && heat > 0 && max > 0;
-                    if (filled) cell.color = HeatColor((float)heat / max);
-                    // Ink from what is really behind the text: the heat colour, or the row when unshaded.
-                    var (primary, secondary) = CellInk.For(filled ? cell.color : rowColor, t.Row.Color, Color.white);
-                    ink = primary;
-                    text = CellInk.Text(k, e, StatsModel.Cells, primary, secondary);
+                    if (fills[r, c] is { } fill) cell.color = fill;
+                    ink = inks[r, c];
+                    text = texts[r, c];
                 }
 
                 var ring = UiKit.Image(cell.transform, "Hover", new SpriteStyle(UiKit.RingSprite, ink)); // readable on any shade
@@ -1569,22 +1634,84 @@ internal sealed class NativeStatsMenu
     }
 
     /// <summary>
-    /// Background of the Lobby grid's Total row: the alternating row colour that stands out most from the panel
-    /// (the faint stripe), so the row reads as part of the table. Falls back to a faint tint of the panel.
+    /// Widths of the player columns and the Total column. Normally all <paramref name="cellW"/>. If the widest total
+    /// (bold) would get a smaller font than the player cells (the font their 90th-percentile-wide text fits at), the
+    /// Total column grows and the player columns shrink by the same amount in total, until both fonts meet (at most
+    /// double width). Widths are measured with the cell font at 100 pt and scale linearly with the size.
     /// </summary>
-    private static Color TotalRowStripe(NativeTheme t)
+    private (float PlayerW, float TotalW) FitTotalColumn(int n, float cellW, float numberSize, int[,] kos, int[,] elims)
+    {
+        var mode = StatsModel.Cells;
+        float totalWidest = 0f;
+        var cells = new List<float>(n * n);
+        for (int r = 0; r < n; r++)
+        {
+            totalWidest = Mathf.Max(totalWidest, Width100(CellInk.Text(kos[r, n], elims[r, n], mode, Color.black, Color.black), FontStyles.Bold));
+            for (int c = 0; c < n; c++)
+                if (r != c) cells.Add(Width100(CellInk.Text(kos[r, c], elims[r, c], mode, Color.black, Color.black), FontStyles.Normal));
+        }
+        if (totalWidest <= 0f || cells.Count == 0) return (cellW, cellW);
+        cells.Sort();
+        float cellWide = cells[Mathf.FloorToInt(0.9f * (cells.Count - 1))];
+
+        float Font(float width100, float colW) =>
+            width100 <= 0f ? numberSize : Mathf.Min(100f * (colW - 6f - 2f * CellPadX) / width100, numberSize);
+
+        float playerW = cellW, totalW = cellW;
+        for (float tw = cellW; tw <= cellW * 2f; tw += 1f)
+        {
+            float pw = Mathf.Floor((n * cellW + cellW - tw) / n);
+            if (pw < GridCellMin * 0.75f) break;
+            playerW = pw;
+            totalW = tw;
+            if (Font(totalWidest, tw) >= Font(cellWide, pw) - 0.01f) break;
+        }
+        return (playerW, totalW);
+    }
+
+    /// <summary>Preferred width of <paramref name="text"/> in the grid's number font at 100 pt (cached).</summary>
+    private float Width100(string text, FontStyles style)
+    {
+        var font = _theme.Number.Font;
+        if (_measureFont != font || _widthCache.Count > 4000)
+        {
+            _widthCache.Clear();
+            _measureFont = font;
+        }
+        if (_widthCache.TryGetValue((text, style), out float w)) return w;
+        if (_measure == null)
+        {
+            _measure = UiKit.Text(_lobbyRoot.transform, "Measure", "", _theme.Number.With(size: 100f), TextAlignmentOptions.Left);
+            _measure.color = new Color(0f, 0f, 0f, 0f);
+            _measure.rectTransform.At(0f, 0f, 0f, 0f);
+        }
+        _measure.fontStyle = style;
+        w = _measure.GetPreferredValues(text).x;
+        _widthCache[(text, style)] = w;
+        return w;
+    }
+
+    /// <summary>
+    /// Background of the Lobby grid's Total row: the faint alternating stripe pushed a bit further from the panel
+    /// (stronger and warmer), so it differs from both row colours and never matches the last player row. Falls back
+    /// to a light tint of the panel.
+    /// </summary>
+    private static Color TotalRowTint(NativeTheme t)
     {
         var panel = t.Panel.Color;
-        Color best = panel;
+        Color stripe = panel;
         float bestDiff = 0f;
         foreach (var c in t.RowColors)
         {
             float diff = Mathf.Abs(c.r - panel.r) + Mathf.Abs(c.g - panel.g) + Mathf.Abs(c.b - panel.b);
-            if (diff > bestDiff) { bestDiff = diff; best = c; }
+            if (diff > bestDiff) { bestDiff = diff; stripe = c; }
         }
-        if (bestDiff < 0.01f) best = Color.Lerp(panel, t.Muted, 0.08f);
-        best.a = 1f;
-        return best;
+        var tint = bestDiff < 0.01f ? Color.Lerp(panel, t.Muted, 0.12f) : Color.LerpUnclamped(panel, stripe, 1.8f);
+        tint.r = Mathf.Clamp01(tint.r);
+        tint.g = Mathf.Clamp01(tint.g);
+        tint.b = Mathf.Clamp01(tint.b);
+        tint.a = 1f;
+        return tint;
     }
 
     private static void Divider(Transform parent, float x, float y, float w, float h, Color color) =>
@@ -1612,6 +1739,65 @@ internal sealed class NativeStatsMenu
         _hoverR = r;
         _hoverC = c;
         Mark(r, c, true);
+        UpdateTooltip(r, c);
+    }
+
+    /// <summary>Over a cell whose value is abbreviated (1000+), a small tooltip above it shows the exact numbers.</summary>
+    private void UpdateTooltip(int r, int c)
+    {
+        var exactValues = _cellExact;
+        string? exact = exactValues != null && r >= 0 && c >= 0 && r < exactValues.GetLength(0) && c < exactValues.GetLength(1)
+            ? exactValues[r, c] : null;
+        RectTransform? cellRect = null;
+        if (exact != null)
+        {
+            foreach (var (rect, cr, cc) in _cellRects)
+            {
+                if (cr != r || cc != c) continue;
+                cellRect = rect;
+                break;
+            }
+        }
+        if (exact == null || cellRect == null)
+        {
+            if (_tooltip != null) _tooltip.gameObject.SetActive(false);
+            return;
+        }
+        EnsureTooltip();
+        if (_tooltip == null || _tooltipText == null) return;
+
+        _tooltipText.text = exact;
+        var size = _tooltipText.GetPreferredValues(exact);
+        float w = Mathf.Ceil(size.x) + 2f * TooltipPadX, h = Mathf.Ceil(size.y) + 2f * TooltipPadY;
+        // Centred above the cell (below it if there is no room), inside the lobby page; top-left coordinates.
+        var page = (RectTransform)_lobbyRoot.transform;
+        var corners = new Vector3[4];
+        cellRect.GetWorldCorners(corners); // bottom-left, top-left, top-right, bottom-right
+        Vector2 top = page.InverseTransformPoint((corners[1] + corners[2]) * 0.5f);
+        Vector2 bottom = page.InverseTransformPoint((corners[0] + corners[3]) * 0.5f);
+        var area = page.rect;
+        float x = Mathf.Clamp(top.x - area.xMin - w / 2f, 4f, Mathf.Max(4f, area.width - w - 4f));
+        float y = area.yMax - top.y - h - 4f;
+        if (y < 4f) y = area.yMax - bottom.y + 4f;
+        _tooltip.At(x, y, w, h);
+        _tooltip.SetAsLastSibling();
+        _tooltip.gameObject.SetActive(true);
+    }
+
+    private void EnsureTooltip()
+    {
+        if (_tooltip != null) return;
+        var t = _theme;
+        // Dark label in the game's ink colour with the panel's cream text: stands out on any cell shade.
+        var bgColor = t.Row.Color;
+        bgColor.a = 0.94f;
+        var bg = UiKit.Image(_lobbyRoot.transform, "Tooltip", new SpriteStyle(UiKit.RoundedSprite, bgColor));
+        _tooltip = bg.rectTransform;
+        var ink = CellInk.Readable(t.Panel.Color, t.Row.Color, 4.5f);
+        _tooltipText = UiKit.Text(bg.transform, "Text", "", t.Row.With(color: ink, size: TooltipSize, style: FontStyles.Bold),
+            TextAlignmentOptions.Center);
+        _tooltipText.rectTransform.Fill();
+        _tooltip.gameObject.SetActive(false);
     }
 
     private void Mark(int r, int c, bool on)

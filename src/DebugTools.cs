@@ -794,6 +794,8 @@ internal sealed class AutoScreenshots : MonoBehaviour
                 yield return StartCoroutine(Shot(StatsModel.TabLobby, CellMode.Knockouts, true, "lobby-6-kos"));
                 yield return StartCoroutine(Shot(StatsModel.TabLobby, CellMode.Both, false, "lobby-6-both-noshading"));
             }
+            if (label == "big")
+                yield return StartCoroutine(Shot(StatsModel.TabLobby, CellMode.Both, true, "lobby-big-hover", HoverAbbreviated));
             yield return StartCoroutine(Shot(StatsModel.TabRivals, CellMode.Both, true, $"rivals-{label}"));
         }
 
@@ -819,8 +821,11 @@ internal sealed class AutoScreenshots : MonoBehaviour
         _finished = true;
     }
 
-    /// <summary>Sets the menu state, waits until it is shown (rebuilt, faded in), then captures the frame.</summary>
-    private IEnumerator Shot(int tab, CellMode cells, bool shading, string name)
+    /// <summary>
+    /// Sets the menu state, waits until it is shown (rebuilt, faded in), optionally does <paramref name="before"/>
+    /// (e.g. a simulated hover), then captures the frame.
+    /// </summary>
+    private IEnumerator Shot(int tab, CellMode cells, bool shading, string name, Action? before = null)
     {
         if (!Apply(tab, cells, shading)) yield break;
         float until = Time.realtimeSinceStartup + 3f;
@@ -831,9 +836,22 @@ internal sealed class AutoScreenshots : MonoBehaviour
             yield return null;
         }
         if (!Settled()) Note($"{name}: menu not settled after 3 s, capturing anyway");
+        if (before != null)
+        {
+            Step($"{name}: prepare", before);
+            yield return null;
+            yield return null;
+        }
         yield return new WaitForSecondsRealtime(0.4f);
         yield return new WaitForEndOfFrame();
         Capture(name);
+    }
+
+    /// <summary>Simulated mouse hover over an abbreviated (1000+) player cell, so its exact-value tooltip shows.</summary>
+    private void HoverAbbreviated()
+    {
+        var cell = StatsMenu.Instance?.DebugNative?.DebugHoverAbbreviated();
+        Note(cell != null ? $"hovering cell {cell} (row,col)" : "no abbreviated cell to hover");
     }
 
     /// <summary>Tab, cell mode and shading as the buttons would set them; both tabs show This match (= the sample).</summary>
