@@ -67,6 +67,9 @@ internal static class DebugTools
             "EnableDebugKeys (debug stats file, hotkeys).");
         var autoQuit = config.Bind("Debug", "AutoScreenshotsQuit", false,
             "Debug build only. Quit the game when AutoScreenshots has finished.");
+        var showcase = config.Bind("Debug", "AutoScreenshotsShowcase", false,
+            "Debug build only. With AutoScreenshots: instead of the test samples, host an offline lobby and capture the " +
+            "README screenshots (players named after Deadlock heroes, avatars from BepInEx/BonkBook-screens/avatars/<Name>.png).");
         Enabled = keys.Value || auto.Value;
         if (Enabled)
         {
@@ -79,7 +82,7 @@ internal static class DebugTools
         {
             Plugin.Log.LogInfo("Debug build: debug keys off ([Debug] EnableDebugKeys = false).");
         }
-        if (auto.Value) AutoScreenshots.Launch(autoQuit.Value);
+        if (auto.Value) AutoScreenshots.Launch(autoQuit.Value, showcase.Value);
         return Enabled;
     }
 
@@ -130,9 +133,47 @@ internal static class DebugTools
         }
     }
 
-    /// <summary>Footer marker in the stats menu.</summary>
+    /// <summary>Footer marker in the stats menu (not in the showcase screenshots).</summary>
     public static string FooterTag(Color color) =>
-        Enabled ? $"   <color={UiKit.Hex(color)}><b>[DEBUG MODE]</b></color>" : "";
+        Enabled && !AutoScreenshots.Showcase ? $"   <color={UiKit.Hex(color)}><b>[DEBUG MODE]</b></color>" : "";
+
+    /// <summary>Showcase avatars by player name, from BepInEx/BonkBook-screens/avatars/&lt;Name&gt;.png (not in the repo).</summary>
+    public static Dictionary<string, Sprite> Avatars { get; } = new();
+
+    /// <summary>Loads the showcase avatars and requests your Steam avatar (it arrives a moment later). Returns a summary.</summary>
+    public static string LoadShowcaseAvatars()
+    {
+        var dir = Path.Combine(Paths.BepInExRootPath, "BonkBook-screens", "avatars");
+        if (Directory.Exists(dir))
+        {
+            foreach (var file in Directory.GetFiles(dir, "*.png"))
+            {
+                var tex = new Texture2D(2, 2, TextureFormat.RGBA32, mipChain: true) { filterMode = FilterMode.Trilinear };
+                if (!tex.LoadImage(File.ReadAllBytes(file))) continue;
+                Avatars[Path.GetFileNameWithoutExtension(file)] =
+                    Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f));
+            }
+        }
+        return $"{Avatars.Count} avatars from {dir}; your Steam avatar {(RequestSteamAvatar() ? "requested" : "not available")}";
+    }
+
+    /// <summary>
+    /// An offline lobby has no platform icons: fills your player's own icons with your Steam avatar, as the game does
+    /// online (PlayerId.UpdatePlayerIcons).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool RequestSteamAvatar()
+    {
+        var id = GameManager.LocalPlayerId;
+        if (id == null || !SingletonBehaviour<PlayerIconManager>.HasInstance || !Steamworks.SteamClient.IsValid) return false;
+        id.AllocateIconsIfNeeded();
+        var icons = SingletonBehaviour<PlayerIconManager>.Instance;
+        ulong steamId = Steamworks.SteamClient.SteamId.Value;
+        icons.GetPlatformPlayerIcon(steamId, PlayerIconManager.IconSize.Small, id.SmallIcon);
+        icons.GetPlatformPlayerIcon(steamId, PlayerIconManager.IconSize.Medium, id.MediumIcon);
+        icons.GetPlatformPlayerIcon(steamId, PlayerIconManager.IconSize.Large, id.LargeIcon);
+        return true;
+    }
 }
 
 // ---------------------------------------------------------------- tracker: injection and sample lobbies
@@ -323,34 +364,8 @@ public partial class KnockoutTracker
                 }
             }
             for (int a = 0; a < n; a++)
-            {
                 for (int v = 0; v < n; v++)
-                {
-                    if (a == v || kos[a, v] + elims[a, v] == 0) continue;
-                    if (a == 0)
-                    {
-                        var o = view.GetOpponent(players[v]!.Value);
-                        o.KnockedOutByMe += kos[a, v];
-                        o.EliminatedByMe += elims[a, v];
-                        view.Totals.KnockoutsDealt += kos[a, v];
-                        view.Totals.EliminationsDealt += elims[a, v];
-                    }
-                    else if (v == 0)
-                    {
-                        var o = view.GetOpponent(players[a]!.Value);
-                        o.KnockedMeOut += kos[a, v];
-                        o.EliminatedMe += elims[a, v];
-                        view.Totals.KnockoutsReceived += kos[a, v];
-                        view.Totals.EliminationsReceived += elims[a, v];
-                    }
-                    else
-                    {
-                        var p = view.GetPair(players[a]!.Value, players[v]!.Value);
-                        p.Knockouts += kos[a, v];
-                        p.Eliminations += elims[a, v];
-                    }
-                }
-            }
+                    AddCell(view, players, a, v, kos[a, v], elims[a, v]);
         }
 
         Match = new StatsView();
@@ -362,6 +377,149 @@ public partial class KnockoutTracker
         string extra = large ? " + Rivals " + string.Join(", ", Array.ConvertAll(LargeRivals, r => $"{r.Name} {r.Dealt}-{r.Received}")) : "";
         Plugin.Log.LogInfo($"[DEBUG] Sample lobby ({kind}, {n} players incl. you{extra}): {totalKos} KOs, {totalElims} elims, " +
                            $"{holes} holes / {matches} matches (Match replaced, Session/All time added{sizeNote}). 'This match' enabled until a real course starts/ends.");
+    }
+
+    /// <summary>
+    /// Adds <paramref name="kos"/> knockouts and <paramref name="elims"/> eliminations of players[a] on players[v] to
+    /// <paramref name="view"/>; index 0 is you (as an opponent stat), anything else is a lobby pair.
+    /// </summary>
+    private static void AddCell(StatsView view, ResolvedPlayer?[] players, int a, int v, int kos, int elims)
+    {
+        if (a == v || kos + elims == 0) return;
+        if (a == 0)
+        {
+            var o = view.GetOpponent(players[v]!.Value);
+            o.KnockedOutByMe += kos;
+            o.EliminatedByMe += elims;
+            view.Totals.KnockoutsDealt += kos;
+            view.Totals.EliminationsDealt += elims;
+        }
+        else if (v == 0)
+        {
+            var o = view.GetOpponent(players[a]!.Value);
+            o.KnockedMeOut += kos;
+            o.EliminatedMe += elims;
+            view.Totals.KnockoutsReceived += kos;
+            view.Totals.EliminationsReceived += elims;
+        }
+        else
+        {
+            var p = view.GetPair(players[a]!.Value, players[v]!.Value);
+            p.Knockouts += kos;
+            p.Eliminations += elims;
+        }
+    }
+
+    // ---------------------------------------------------------------- showcase (README screenshots)
+
+    // Two lobbies played this session: 6 players (you + these five), then 4. All-time knockouts, row = attacker,
+    // column = victim, in the order you, then the names. Haze is your nemesis, Lady Geist your favourite victim,
+    // Infernus your closest rival.
+    private static readonly string[] ShowcaseNames6 = { "Haze", "Lady Geist", "Infernus", "Abrams", "Seven" };
+    private static readonly int[,] ShowcaseKos6 =
+    {
+        {  0, 41, 96, 64, 22, 37 },
+        { 78,  0, 52, 47, 30, 61 },
+        { 31, 18,  0, 25, 12, 20 },
+        { 61, 44, 58,  0, 27, 39 },
+        { 35, 21, 40, 19,  0, 16 },
+        { 19, 33, 29, 24, 11,  0 },
+    };
+    private static readonly string[] ShowcaseNames4 = { "Paradox", "Mina", "Vindicta" };
+    private static readonly int[,] ShowcaseKos4 =
+    {
+        {  0, 18, 12,  7 },
+        { 20,  0, 15, 22 },
+        {  9,  6,  0, 11 },
+        { 15, 17,  8,  0 },
+    };
+    // Earlier opponents, only on the Rivals tab: you KO'd them, they KO'd you.
+    private static readonly (string Name, int Dealt, int Received)[] ShowcaseEarlier =
+    {
+        ("Wraith", 30, 12), ("Dynamo", 14, 6), ("Bebop", 9, 2), ("Yamato", 5, 8), ("Kelvin", 3, 4), ("McGinnis", 0, 1),
+    };
+
+    private StatsView _showcaseMatch6 = new();
+    private StatsView _showcaseMatch4 = new();
+
+    /// <summary>
+    /// Showcase stats: All time replaced (debug stats file), Session added (empty: this runs right after startup),
+    /// This match per lobby (see <see cref="ShowcaseLobby"/>). Elims and the smaller ranges follow the all-time
+    /// knockouts with fixed-seed noise: single digits this match, low tens this session.
+    /// </summary>
+    public void InjectShowcase()
+    {
+        var rnd = new System.Random(4069520);
+        AllTime = new PersistedStats();
+        PlayerIdentity.AttachAliasMap(AllTime.SteamIdByPuid);
+        _showcaseMatch6 = new StatsView();
+        _showcaseMatch4 = new StatsView();
+
+        void AddLobby(string[] names, int[,] kos, StatsView match, int holesTogether, int sessionHoles)
+        {
+            var players = new ResolvedPlayer?[names.Length + 1]; // [0] = you
+            for (int i = 0; i < names.Length; i++) players[i + 1] = DebugOpponent(names[i]);
+            for (int a = 0; a < players.Length; a++)
+            {
+                for (int v = 0; v < players.Length; v++)
+                {
+                    int k = kos[a, v], e = k * rnd.Next(20, 45) / 100;
+                    int mk = k / 15 + rnd.Next(0, 3), me = e / 10 + rnd.Next(0, 2);
+                    int sk = mk + k * rnd.Next(5, 12) / 100, se = me + e * rnd.Next(5, 15) / 100;
+                    AddCell(AllTime, players, a, v, k, e);
+                    AddCell(Session, players, a, v, sk, se);
+                    AddCell(match, players, a, v, mk, me);
+                }
+            }
+            for (int i = 1; i < players.Length; i++)
+            {
+                var o = AllTime.GetOpponent(players[i]!.Value);
+                o.HolesTogether += holesTogether - rnd.Next(0, 60);
+                o.MatchesTogether += o.HolesTogether / 9;
+                o = Session.GetOpponent(players[i]!.Value);
+                o.HolesTogether += sessionHoles;
+                o.MatchesTogether += sessionHoles / 9;
+                o = match.GetOpponent(players[i]!.Value);
+                o.HolesTogether += 9;
+                o.MatchesTogether += 1;
+            }
+            match.Totals.HolesPlayed = 9;
+            match.Totals.MatchesFinished = 1;
+            match.Totals.SelfEliminations = rnd.Next(0, 2);
+        }
+
+        AddLobby(ShowcaseNames6, ShowcaseKos6, _showcaseMatch6, 260, 18);
+        AddLobby(ShowcaseNames4, ShowcaseKos4, _showcaseMatch4, 120, 9);
+        foreach (var (name, dealt, received) in ShowcaseEarlier)
+        {
+            var players = new ResolvedPlayer?[] { null, DebugOpponent(name) };
+            AddCell(AllTime, players, 0, 1, dealt, dealt / 3);
+            AddCell(AllTime, players, 1, 0, received, received / 3);
+            var o = AllTime.GetOpponent(players[1]!.Value);
+            o.HolesTogether += rnd.Next(18, 72);
+            o.MatchesTogether += o.HolesTogether / 9;
+        }
+        AllTime.Totals.HolesPlayed += 486;
+        AllTime.Totals.MatchesFinished += 54;
+        AllTime.Totals.SelfKnockouts += 23;
+        AllTime.Totals.SelfEliminations += 41;
+        Session.Totals.HolesPlayed += 27;
+        Session.Totals.MatchesFinished += 3;
+        Session.Totals.SelfKnockouts += 2;
+        Session.Totals.SelfEliminations += 3;
+        ShowcaseLobby(six: true);
+        Plugin.Log.LogInfo($"[DEBUG] Showcase stats: {AllTime.Opponents.Count} opponents, {AllTime.Totals.KnockoutsDealt} KOs dealt / " +
+                           $"{AllTime.Totals.KnockoutsReceived} received all time.");
+    }
+
+    /// <summary>Showcase: the 6- or 4-player lobby is "present", with its last course as This match.</summary>
+    public void ShowcaseLobby(bool six)
+    {
+        DebugTools.Lobby.Clear();
+        foreach (var name in six ? ShowcaseNames6 : ShowcaseNames4) DebugTools.Lobby.Add(DebugOpponent(name));
+        Match = six ? _showcaseMatch6 : _showcaseMatch4;
+        _debugMatch = true;
+        MarkDirty();
     }
 }
 
@@ -387,7 +545,11 @@ internal static partial class StatsModel
         if (fakes.Count > 0)
         {
             foreach (var f in fakes)
-                if (seen.Add(f.Key)) result.Add(new LobbyPlayer { Key = f.Key, Name = f.Name });
+            {
+                if (!seen.Add(f.Key)) continue;
+                DebugTools.Avatars.TryGetValue(f.Name, out var icon);
+                result.Add(new LobbyPlayer { Key = f.Key, Name = f.Name, Icon = icon });
+            }
             return;
         }
         void AddDebug(string key)
@@ -583,6 +745,9 @@ internal sealed class AutoScreenshots : MonoBehaviour
 
     private static bool _quitWhenDone;
 
+    /// <summary>[Debug] AutoScreenshotsShowcase: the README screenshots instead of the test samples.</summary>
+    public static bool Showcase { get; private set; }
+
     private static readonly (KnockoutTracker.SampleKind Kind, int Size, string Label)[] Samples =
     {
         (KnockoutTracker.SampleKind.Small, 3, "3"),
@@ -610,11 +775,12 @@ internal sealed class AutoScreenshots : MonoBehaviour
     private bool _finished;
     private string _failure = "";
 
-    public static void Launch(bool quitWhenDone)
+    public static void Launch(bool quitWhenDone, bool showcase)
     {
         try
         {
             _quitWhenDone = quitWhenDone;
+            Showcase = showcase;
             SnapshotDisplay();
             _forceWindowed = true;
             PatchGraphicsApply();
@@ -622,7 +788,7 @@ internal sealed class AutoScreenshots : MonoBehaviour
             DontDestroyOnLoad(go);
             go.AddComponent<AutoScreenshots>();
             Plugin.Log.LogWarning($"[DEBUG] AUTO SCREENSHOTS ON: keeping the game in a {WindowW}x{WindowH} window behind other windows; " +
-                                  $"waiting for the main menu or a lobby (quit when done: {quitWhenDone}). Display at start: {_screenAtStart}.");
+                                  $"waiting for the main menu or a lobby (quit when done: {quitWhenDone}, showcase: {showcase}). Display at start: {_screenAtStart}.");
         }
         catch (Exception e)
         {
@@ -680,6 +846,7 @@ internal sealed class AutoScreenshots : MonoBehaviour
             StatsModel.Cells = CellMode.Both;
             StatsModel.Tab = StatsModel.TabLobby;
             StatsMenu.Instance?.Close();
+            if (Showcase) ShowHud(true);
         });
         yield return new WaitForSecondsRealtime(0.3f);
 
@@ -758,30 +925,21 @@ internal sealed class AutoScreenshots : MonoBehaviour
         Note($"display at start: {_screenAtStart}; game's own settings applied {_gameApplies}x " +
              $"({(_gameDisplay is { } g ? $"fullscreen {g.Fullscreen}, {g.W}x{g.H}" : "not seen")}); " +
              $"window requests {_windowRequests}, sent behind other windows {_sentBackCount}x; now {ScreenNow()}, foreground: {IsForeground()}");
+
+        if (Showcase)
+        {
+            yield return StartCoroutine(RunShowcase());
+            _finished = _failure.Length == 0;
+            yield break;
+        }
         Running = true;
 
         foreach (var (kind, size, label) in Samples)
         {
             KeepRendering();
             if (!Step($"sample {label}", () => Plugin.Tracker.InjectSampleLobby(kind, size))) continue;
-            if (!MenuVisible())
-            {
-                float openBy = Time.realtimeSinceStartup + OpenTimeoutSeconds;
-                while (!MenuVisible())
-                {
-                    if (Time.realtimeSinceStartup > openBy)
-                    {
-                        _failure = $"the stats menu did not open within {OpenTimeoutSeconds:0} s (see the log)";
-                        yield break;
-                    }
-                    Step("open menu", () => StatsMenu.Instance?.Open());
-                    if (MenuVisible()) break;
-                    yield return new WaitForSecondsRealtime(1f);
-                }
-                Note($"menu open; theme completeness {StatsMenu.Instance?.DebugNative?.DebugThemeScore}/{NativeTheme.MaxScore} " +
-                     "(lower than max = some game styles were not found here; see 'Stats menu built' in the log)");
-                yield return new WaitForSecondsRealtime(1f); // first open: avatars, fade-in
-            }
+            yield return StartCoroutine(OpenMenu());
+            if (!MenuVisible()) yield break;
 
             yield return StartCoroutine(Shot(StatsModel.TabLobby, CellMode.Both, true, $"lobby-{label}-both"));
             if (label == "6")
@@ -816,13 +974,119 @@ internal sealed class AutoScreenshots : MonoBehaviour
         _finished = true;
     }
 
+    /// <summary>Opens the stats menu if it isn't open, retrying until the game's UI font is loaded; sets _failure on timeout.</summary>
+    private IEnumerator OpenMenu()
+    {
+        if (MenuVisible()) yield break;
+        float openBy = Time.realtimeSinceStartup + OpenTimeoutSeconds;
+        while (!MenuVisible())
+        {
+            if (Time.realtimeSinceStartup > openBy)
+            {
+                _failure = $"the stats menu did not open within {OpenTimeoutSeconds:0} s (see the log)";
+                yield break;
+            }
+            Step("open menu", () => StatsMenu.Instance?.Open());
+            if (MenuVisible()) break;
+            yield return new WaitForSecondsRealtime(1f);
+        }
+        Note($"menu open; theme completeness {StatsMenu.Instance?.DebugNative?.DebugThemeScore}/{NativeTheme.MaxScore} " +
+             "(lower than max = some game styles were not found here; see 'Stats menu built' in the log)");
+        yield return new WaitForSecondsRealtime(1f); // first open: avatars, fade-in
+    }
+
+    // ---------------------------------------------------------------- showcase
+
+    private static readonly (bool Six, int Tab, StatsRange Range, CellMode Cells, string Name)[] ShowcaseShots =
+    {
+        (true, StatsModel.TabLobby, StatsRange.AllTime, CellMode.Both, "lobby-6-alltime-both"),
+        (true, StatsModel.TabLobby, StatsRange.Session, CellMode.Knockouts, "lobby-6-session-kos"),
+        (true, StatsModel.TabLobby, StatsRange.Match, CellMode.Both, "lobby-6-match-both"),
+        (true, StatsModel.TabLobby, StatsRange.Match, CellMode.Eliminations, "lobby-6-match-elims"),
+        (true, StatsModel.TabRivals, StatsRange.AllTime, CellMode.Both, "rivals-alltime"),
+        (false, StatsModel.TabLobby, StatsRange.Match, CellMode.Both, "lobby-4-match-both"),
+        (false, StatsModel.TabLobby, StatsRange.AllTime, CellMode.Both, "lobby-4-alltime-both"),
+    };
+
+    /// <summary>
+    /// The README screenshots: hosts an offline lobby (the driving range on the KCP transport, as the game's "Play
+    /// offline" does: no Steam/EOS lobby, nobody can find or join it), hides the game's HUD, fills the showcase stats
+    /// and captures <see cref="ShowcaseShots"/>.
+    /// </summary>
+    private IEnumerator RunShowcase()
+    {
+        if (!Step("host an offline lobby", HostOfflineLobby))
+        {
+            _failure = "could not host a lobby";
+            yield break;
+        }
+        float by = Time.realtimeSinceStartup + 60f;
+        while (!InLobby())
+        {
+            if (Time.realtimeSinceStartup > by)
+            {
+                _failure = "the hosted lobby did not come up within 60 s";
+                yield break;
+            }
+            KeepRendering();
+            yield return new WaitForSecondsRealtime(0.5f);
+        }
+        Note($"in the lobby: {LoadedScenes()}");
+        yield return new WaitForSecondsRealtime(SettleSeconds); // the player spawns, the camera settles
+        Step("hide the HUD", () => ShowHud(false));
+        Step("load avatars", () => Note(DebugTools.LoadShowcaseAvatars()));
+        yield return new WaitForSecondsRealtime(2f); // your Steam avatar arrives asynchronously
+        if (!Step("showcase stats", () => Plugin.Tracker.InjectShowcase())) yield break;
+        yield return StartCoroutine(OpenMenu());
+        if (!MenuVisible()) yield break;
+        Running = true;
+        foreach (var (six, tab, range, cells, name) in ShowcaseShots)
+        {
+            Step($"{name}: lobby", () => Plugin.Tracker.ShowcaseLobby(six));
+            yield return StartCoroutine(Shot(tab, cells, true, name, range: range));
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void HostOfflineLobby()
+    {
+        var network = BNetworkManager.singleton;
+        network.SetTransport(TransportType.Kcp);
+        network.StartHost();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool InLobby() =>
+        Mirror.NetworkClient.active && SingletonBehaviour<DrivingRangeManager>.HasInstance &&
+        GameManager.LocalPlayerInfo != null && !LoadingScreen.IsVisible;
+
+    /// <summary>The game's HUD, power bar, name tags and button prompts (not its scoreboard, whose look the menu copies).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ShowHud(bool show)
+    {
+        const UiHidingGroup hud = UiHidingGroup.HUD | UiHidingGroup.PowerBar | UiHidingGroup.NameTags | UiHidingGroup.AllButtonPrompts;
+        if (show)
+        {
+            GameManager.UnhideUiGroup(hud);
+            HudManager.Show(instant: true);
+        }
+        else
+        {
+            GameManager.HideUiGroup(hud);
+            HudManager.Hide(instant: true);
+        }
+    }
+
+    // ---------------------------------------------------------------- capture
+
     /// <summary>
     /// Sets the menu state, waits until it is shown (rebuilt, faded in), optionally does <paramref name="before"/>
     /// (e.g. a simulated hover), then captures the frame.
     /// </summary>
-    private IEnumerator Shot(int tab, CellMode cells, bool shading, string name, Action? before = null)
+    private IEnumerator Shot(int tab, CellMode cells, bool shading, string name, Action? before = null,
+        StatsRange range = StatsRange.Match)
     {
-        if (!Apply(tab, cells, shading)) yield break;
+        if (!Apply(tab, cells, shading, range)) yield break;
         float until = Time.realtimeSinceStartup + 3f;
         int frames = 0;
         while (frames < 3 || (!Settled() && Time.realtimeSinceStartup < until))
@@ -849,12 +1113,12 @@ internal sealed class AutoScreenshots : MonoBehaviour
         Note(cell != null ? $"hovering cell {cell} (row,col)" : "no abbreviated cell to hover");
     }
 
-    /// <summary>Tab, cell mode and shading as the buttons would set them; both tabs show This match (= the sample).</summary>
-    private bool Apply(int tab, CellMode cells, bool shading) => Step($"set tab {tab} / {cells} / shading {shading}", () =>
+    /// <summary>Tab, cell mode, shading and range as the buttons would set them (This match = the sample).</summary>
+    private bool Apply(int tab, CellMode cells, bool shading, StatsRange range = StatsRange.Match) => Step($"set tab {tab} / {cells} / {range} / shading {shading}", () =>
     {
         StatsModel.Tab = tab;
         StatsModel.Cells = cells;
-        StatsModel.Pick(StatsRange.Match);
+        StatsModel.Pick(range);
         var menu = StatsMenu.Instance;
         var entry = menu?.DebugGridShading;
         if (entry != null && entry.Value != shading) entry.Value = shading;
