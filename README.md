@@ -243,7 +243,7 @@ The package is built with [tcli](https://github.com/thunderstore-io/thunderstore
 
 - `thunderstore.toml`: package config (team namespace, dependencies, community, categories, which files go in the zip).
 - `README.md`: the mod's Thunderstore page, short and for players (this file is the developer documentation).
-- `icon.png`: 256x256 package icon, drawn by `make_icon.py` (`python thunderstore/make_icon.py`, needs Pillow) as a high-resolution redraw of the game's scoreboard knockout symbol.
+- `icon.png`: 256x256 package icon, drawn by `make_icon.py`: a high-resolution redraw of the game's scoreboard knockout symbol with the title "Bonk Book" in the game's UI font, Chiron GoRound TC Black (SIL Open Font License, free on Google Fonts). To redraw it: `python thunderstore/make_icon.py path\to\ChironGoRoundTC-Black.ttf` (needs Pillow).
 
 The package version always comes from `<Version>` in `BonkBook.csproj`, so bump it there only.
 

@@ -1,13 +1,18 @@
 """Draws thunderstore/icon.png (256x256): a redraw of the game's scoreboard knockout symbol
 (ICN_Scoreboard_KO: red boxing glove over an orange burst), which the game only ships at 36x35.
 
-Run from the repo root: python thunderstore/make_icon.py  (needs Pillow)
+The "Bonk Book" title uses the game's UI font, Chiron GoRound TC Black (SIL Open Font License; free from
+Google Fonts, or found in the game's files). Pass the .ttf path as the first argument:
+
+    python thunderstore/make_icon.py path/to/ChironGoRoundTC-Black.ttf   (needs Pillow)
+
 Drawn at 4x and downsampled for smooth edges.
 """
 import math
+import sys
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFont
 
 SIZE = 256
 SS = 4  # supersampling
@@ -65,16 +70,11 @@ def g(pts):
     return scaled(pts, GK, GOX, GOY)
 
 
-def main() -> None:
+def draw_symbol() -> Image.Image:
+    """The glove and burst on a transparent W x W layer (a 0..256 frame, supersampled)."""
     img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
 
-    # Background: rounded cream tile with a darker rim (the scoreboard panel's colours).
-    m = 6
-    d.rounded_rectangle((s(m), s(m), s(SIZE - m), s(SIZE - m)), radius=s(44), fill=CREAM_EDGE)
-    d.rounded_rectangle((s(m + 7), s(m + 7), s(SIZE - m - 7), s(SIZE - m - 7)), radius=s(38), fill=CREAM)
-
-    # Symbol space: everything below is in a 0..256 frame.
     # Burst behind the glove, up and right.
     bx, by = 150, 112
     radii = [86, 72, 82, 68, 90, 74, 80, 70, 86, 72, 78]
@@ -109,6 +109,46 @@ def main() -> None:
     # Highlight on the knuckles.
     hl = ellipse_pts(gx + 30, gy - 22, 30, 12, ang + 8, n=60, a0=190, a1=320)
     d.line(g(hl), fill=RED_LIGHT, width=int(s(8)), joint="curve")
+
+    return img
+
+
+TITLE = "Bonk Book"
+SYMBOL_BOX = (34, 14, 188)  # x, y, size of the symbol on the tile (256 frame)
+TITLE_Y = 214  # vertical centre of the title
+TITLE_WIDTH = 204  # title is sized to this width
+
+
+def main() -> None:
+    if len(sys.argv) < 2:
+        sys.exit("usage: python thunderstore/make_icon.py path/to/ChironGoRoundTC-Black.ttf")
+    font_path = sys.argv[1]
+
+    img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+
+    # Background: rounded cream tile with a darker rim (the scoreboard panel's colours).
+    m = 6
+    d.rounded_rectangle((s(m), s(m), s(SIZE - m), s(SIZE - m)), radius=s(44), fill=CREAM_EDGE)
+    d.rounded_rectangle((s(m + 7), s(m + 7), s(SIZE - m - 7), s(SIZE - m - 7)), radius=s(38), fill=CREAM)
+
+    # Symbol, shrunk into the upper part of the tile.
+    x, y, size = SYMBOL_BOX
+    sym = draw_symbol().resize((int(s(size)), int(s(size))), Image.LANCZOS)
+    img.alpha_composite(sym, (int(s(x)), int(s(y))))
+
+    # Title: game font, red with a dark ink outline, sized to TITLE_WIDTH and centred.
+    stroke = 3.5
+    pt = 40.0
+    font = ImageFont.truetype(font_path, int(s(pt)))
+    l, t, r, b = d.textbbox((0, 0), TITLE, font=font, stroke_width=int(s(stroke)))
+    pt *= TITLE_WIDTH * SS / (r - l)
+    font = ImageFont.truetype(font_path, int(s(pt)))
+    l, t, r, b = d.textbbox((0, 0), TITLE, font=font, stroke_width=int(s(stroke)))
+    tx = (W - (r - l)) / 2 - l
+    ty = s(TITLE_Y) - (t + b) / 2
+    d.text((tx, ty + s(3)), TITLE, font=font, fill=INK, stroke_width=int(s(stroke)), stroke_fill=INK)  # drop shadow
+    d.text((tx, ty), TITLE, font=font, fill=RED, stroke_width=int(s(stroke)), stroke_fill=INK)
 
     out = img.resize((SIZE, SIZE), Image.LANCZOS)
     path = Path(__file__).with_name("icon.png")
