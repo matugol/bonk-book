@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.CompilerServices;
 using BonkBook.Ui;
 using TMPro;
@@ -94,6 +95,8 @@ internal static partial class ScoreboardColumns
     private static bool _disabled;
     private static int _shownVersion = -1;
     private static Transform? _staging;
+    private static Sprite? _takenIcon;
+    private static bool _takenIconLoaded;
 
     private static readonly Dictionary<int, Row> Rows = new();
     /// <summary>Row parents (entryParent / red / blue team parents) whose header was handled (instance ids).</summary>
@@ -480,8 +483,8 @@ internal static partial class ScoreboardColumns
         var header = new Header { Group = group, Original = best, Row = row, Template = template, Height = headerHeight };
         for (int i = 0; i < Columns.Length; i++)
         {
-            var cell = AddHeaderCell(best, Columns[i].Header, Columns[i].Label, style, headerWidth, headerHeight,
-                out header.Icons[i], out header.Labels[i]);
+            var cell = AddHeaderCell(best, Columns[i].Header, Columns[i].Label, i == TakenColumn ? TakenIcon() : null,
+                style, headerWidth, headerHeight, out header.Icons[i], out header.Labels[i]);
             cell.transform.SetSiblingIndex(best.GetSiblingIndex() + 1 + i);
             header.Clones[i] = cell;
         }
@@ -490,9 +493,12 @@ internal static partial class ScoreboardColumns
                             $"(icon copy + label styled like {(template != null ? $"'{template.name}'" : "the row label")}).");
     }
 
-    /// <summary>A header cell in the header row of <paramref name="best"/>: a smaller copy of that icon at the top, with a small label under it.</summary>
-    private static GameObject AddHeaderCell(RectTransform best, string name, string label, TMP_Text style, float width,
-        float height, out RectTransform iconRt, out TMP_Text text)
+    /// <summary>
+    /// A header cell in the header row of <paramref name="best"/>: a smaller copy of that icon at the top (showing
+    /// <paramref name="sprite"/> instead, if given), with a small label under it.
+    /// </summary>
+    private static GameObject AddHeaderCell(RectTransform best, string name, string label, Sprite? sprite, TMP_Text style,
+        float width, float height, out RectTransform iconRt, out TMP_Text text)
     {
         var cell = new GameObject(name, typeof(RectTransform)) { layer = best.gameObject.layer };
         cell.SetActive(false);
@@ -514,6 +520,7 @@ internal static partial class ScoreboardColumns
         iconRt.sizeDelta = best.rect.size;
         iconRt.localScale = new Vector3(0.72f, 0.72f, 1f);
         iconRt.anchoredPosition = new Vector2(0f, -height * 0.04f);
+        if (sprite != null && icon.GetComponentInChildren<Image>(true) is { } image) image.sprite = sprite;
         icon.SetActive(true);
 
         var labelGo = new GameObject("Label", typeof(RectTransform)) { layer = best.gameObject.layer };
@@ -545,6 +552,30 @@ internal static partial class ScoreboardColumns
         crt.localScale = Vector3.one;
         cell.SetActive(true);
         return cell;
+    }
+
+    /// <summary>The "Taken" header icon (assets/taken.png, embedded): dizzy stars. Null if it can't be loaded; the glove stays.</summary>
+    private static Sprite? TakenIcon()
+    {
+        if (_takenIconLoaded) return _takenIcon;
+        _takenIconLoaded = true;
+        try
+        {
+            using var stream = typeof(ScoreboardColumns).Assembly.GetManifestResourceStream("BonkBook.assets.taken.png");
+            using var bytes = new MemoryStream();
+            stream!.CopyTo(bytes);
+            var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
+            if (!ImageConversion.LoadImage(tex, bytes.ToArray(), true)) throw new InvalidDataException("not a PNG");
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            _takenIcon = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f));
+            _takenIcon.hideFlags = HideFlags.HideAndDontSave;
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogDebug($"Scoreboard: Taken icon not loaded, using the knockouts icon: {e.Message}");
+        }
+        return _takenIcon;
     }
 
     private static bool IsOurs(string name) => Array.Exists(Columns, c => c.Cell == name || c.Header == name);
