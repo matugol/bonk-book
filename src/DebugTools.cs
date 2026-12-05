@@ -34,7 +34,7 @@ internal static class DebugTools
     /// <summary>Stats file used while the debug keys are on, so injected events never touch real stats.</summary>
     public static readonly string SavePath = Path.Combine(KnockoutTracker.DataDir, "stats.debug.json");
 
-    /// <summary>Where the debug stats were kept before 0.8.4; moved to <see cref="SavePath"/> on load.</summary>
+    /// <summary>Where the debug stats were kept before 0.8.5; moved to <see cref="SavePath"/> on load.</summary>
     public static readonly string OldSavePath =
         Path.Combine(Paths.ConfigPath, MyPluginInfo.PLUGIN_GUID + ".stats.debug.json");
 

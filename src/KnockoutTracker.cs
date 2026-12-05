@@ -312,7 +312,7 @@ public partial class KnockoutTracker
 
     public static readonly string DefaultSavePath = Path.Combine(DataDir, "stats.json");
 
-    /// <summary>Where the stats were kept before 0.8.4; moved to <see cref="DefaultSavePath"/> on load.</summary>
+    /// <summary>Where the stats were kept before 0.8.5; moved to <see cref="DefaultSavePath"/> on load.</summary>
     public static readonly string OldSavePath = Path.Combine(Paths.ConfigPath, MyPluginInfo.PLUGIN_GUID + ".stats.json");
 
     /// <summary>
@@ -835,7 +835,7 @@ public partial class KnockoutTracker
     }
 
     /// <summary>
-    /// Before 0.8.4 the stats were in BepInEx\config. Move that file and its timestamped backups here once (renamed to
+    /// Before 0.8.5 the stats were in BepInEx\config. Move that file and its timestamped backups here once (renamed to
     /// the new file name). If both files exist the new one is used and the old one is left alone.
     /// </summary>
     private void MoveOldStatsFile()
@@ -860,7 +860,7 @@ public partial class KnockoutTracker
     }
 
     /// <summary>
-    /// Before 0.8.4 "this PC has synced" was [Storage] CloudSyncedHere in the plugin's .cfg (no longer bound; BepInEx
+    /// Before 0.8.5 "this PC has synced" was [Storage] CloudSyncedHere in the plugin's .cfg (no longer bound; BepInEx
     /// keeps the old line). A true value becomes the <see cref="SyncedMarkerPath"/> file.
     /// </summary>
     public static void MoveOldSyncedFlag(string cfgPath)

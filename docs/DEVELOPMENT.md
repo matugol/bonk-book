@@ -4,7 +4,7 @@ Technical reference: how tracking works, every config entry, the data format, th
 
 BepInEx 5 plugin for Super Battle Golf (Unity 6000.3, Mono) that tracks knockouts and eliminations: **yours** per opponent, and **lobby-wide** between any two players. Shown in an in-game menu (**K**) drawn in the game's own style, and as two columns on the game's Tab scoreboard ("Taken" and "vs You"). All-time stats are saved locally and, optionally, in Steam Cloud.
 
-GUID: `com.matugol.sbg.bonkbook` · Version: 0.8.4
+GUID: `com.matugol.sbg.bonkbook` · Version: 0.8.5
 
 ## What is tracked
 
@@ -101,7 +101,7 @@ Two columns right of the game's knockouts column, before Ping: **Taken**, then *
 1. Download **BepInExPack** 5.4.23.x for Super Battle Golf (Thunderstore) and extract it into the game folder, so that `BepInEx\`, `winhttp.dll` and `doorstop_config.ini` sit next to `Super Battle Golf.exe`.
 2. Run the game once so BepInEx creates its folders, then close it.
 3. Create the folder `<game>\BepInEx\plugins\BonkBook\` and copy `BonkBook.dll` into it, so the plugin is `<game>\BepInEx\plugins\BonkBook\BonkBook.dll`.
-4. Launch the game. `<game>\BepInEx\LogOutput.log` should contain `Hooks active: Knockout, SelfKnockout, Elimination, SelfElimination, Scoreboard, CourseStart, CourseEnd, EscPause, EscMenuBack` and `Bonk Book 0.8.4 loaded. Stats file: <path>. Toggle window with K.`
+4. Launch the game. `<game>\BepInEx\LogOutput.log` should contain `Hooks active: Knockout, SelfKnockout, Elimination, SelfElimination, Scoreboard, CourseStart, CourseEnd, EscPause, EscMenuBack` and `Bonk Book 0.8.5 loaded. Stats file: <path>. Toggle window with K.`
 
 Each recorded event is logged at Debug level (the lines include other players' Steam IDs), e.g. `KO: You -> Bob [steam:7656...]`, `Elim: Alice -> You [...]`, `Lobby KO: Alice -> Bob [steam:... -> steam:...]`. Ignored events (teammates, duplicates, driving range) and ignored toggle-key presses (with the reason, e.g. `text chat open`) are logged at Debug level.
 
@@ -124,7 +124,7 @@ Each recorded event is logged at Debug level (the lines include other players' S
   - Saved at most every 5 s while something changed, at the end of each hole, and when the game quits. The save writes a temporary file and then replaces the old one.
   - If the file is corrupt or in an unknown format, it is moved to a backup (see below) and a fresh one is started (a warning is logged).
   - `LastSavedUtc` is the save timestamp used to pick the newer of the local and cloud copies.
-- **Moving from older versions** (before 0.8.4 the stats were in `<game>\BepInEx\config\com.matugol.sbg.bonkbook.stats.json`, the Debug build's in `...stats.debug.json` next to it), once, on load:
+- **Moving from older versions** (before 0.8.5 the stats were in `<game>\BepInEx\config\com.matugol.sbg.bonkbook.stats.json`, the Debug build's in `...stats.debug.json` next to it), once, on load:
   - If the new file doesn't exist but the old one does, the old file is moved to the stats folder together with its timestamped backups (`<old file>.<yyyyMMdd-HHmmss>[-n].bak`, renamed to the new file name). Logged at Info level: `Moved the stats file and N backups from '...' to '...'`.
   - If both exist, the new one is used and the old one is left as it is (logged at Info level on each start).
   - `[Storage] CloudSyncedHere = true` in the plugin's `.cfg` (the old place of the synced-before flag) creates the `cloud-synced` marker if it doesn't exist yet (logged). The key is no longer bound; BepInEx keeps the old line.
