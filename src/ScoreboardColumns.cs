@@ -39,10 +39,10 @@ public enum ScoreboardRange
 /// </summary>
 internal static partial class ScoreboardColumns
 {
-    /// <summary>The added columns, left to right after the game's knockouts column: cell name, header name, label.</summary>
-    private static readonly (string Cell, string Header, string Label)[] Columns =
+    /// <summary>The added columns, left to right after the game's knockouts column: cell name, header name, label (null: icon only).</summary>
+    private static readonly (string Cell, string Header, string? Label)[] Columns =
     {
-        ("BonkBook_Taken", "BonkBook_TakenHeader", "Taken"),
+        ("BonkBook_Taken", "BonkBook_TakenHeader", null),
         ("BonkBook_VsYou", "BonkBook_VsYouHeader", "vs You"),
     };
     private const int TakenColumn = 0;
@@ -82,8 +82,8 @@ internal static partial class ScoreboardColumns
         public RectTransform Group = null!;
         public RectTransform Original = null!; // header cell above the knockouts column
         public readonly GameObject[] Clones = new GameObject[Columns.Length];
-        public readonly RectTransform[] Icons = new RectTransform[Columns.Length]; // smaller copies of the knockouts icon
-        public readonly TMP_Text[] Labels = new TMP_Text[Columns.Length];          // "Taken", "vs You"
+        public readonly RectTransform[] Icons = new RectTransform[Columns.Length]; // copies of the knockouts icon
+        public readonly TMP_Text?[] Labels = new TMP_Text?[Columns.Length];        // "vs You" (Taken has none)
         public Row Row = null!;
         public bool Checked;
         public TMP_Text? Template;          // the header's own text ("Ping"), for the baseline
@@ -494,11 +494,12 @@ internal static partial class ScoreboardColumns
     }
 
     /// <summary>
-    /// A header cell in the header row of <paramref name="best"/>: a smaller copy of that icon at the top (showing
-    /// <paramref name="sprite"/> instead, if given), with a small label under it.
+    /// A header cell in the header row of <paramref name="best"/>: a copy of that icon (showing <paramref name="sprite"/>
+    /// instead, if given). With a label: the icon smaller, at the top, and a small label under it. Without: the icon
+    /// alone at full size, like the game's own stat headers (moved to the original's height by CheckHeaderAlignment).
     /// </summary>
-    private static GameObject AddHeaderCell(RectTransform best, string name, string label, Sprite? sprite, TMP_Text style,
-        float width, float height, out RectTransform iconRt, out TMP_Text text)
+    private static GameObject AddHeaderCell(RectTransform best, string name, string? label, Sprite? sprite, TMP_Text style,
+        float width, float height, out RectTransform iconRt, out TMP_Text? text)
     {
         var cell = new GameObject(name, typeof(RectTransform)) { layer = best.gameObject.layer };
         cell.SetActive(false);
@@ -522,6 +523,15 @@ internal static partial class ScoreboardColumns
         iconRt.anchoredPosition = new Vector2(0f, -height * 0.04f);
         if (sprite != null && icon.GetComponentInChildren<Image>(true) is { } image) image.sprite = sprite;
         icon.SetActive(true);
+
+        if (label == null)
+        {
+            iconRt.anchorMin = iconRt.anchorMax = iconRt.pivot = new Vector2(0.5f, 0.5f);
+            iconRt.localScale = Vector3.one;
+            iconRt.anchoredPosition = Vector2.zero;
+            text = null;
+            return Place(cell, best);
+        }
 
         var labelGo = new GameObject("Label", typeof(RectTransform)) { layer = best.gameObject.layer };
         labelGo.SetActive(false);
@@ -548,8 +558,13 @@ internal static partial class ScoreboardColumns
         text.text = label;
         labelGo.SetActive(true);
 
-        crt.SetParent(best.parent, false);
-        crt.localScale = Vector3.one;
+        return Place(cell, best);
+    }
+
+    private static GameObject Place(GameObject cell, RectTransform best)
+    {
+        cell.transform.SetParent(best.parent, false);
+        cell.transform.localScale = Vector3.one;
         cell.SetActive(true);
         return cell;
     }
@@ -564,7 +579,7 @@ internal static partial class ScoreboardColumns
             using var stream = typeof(ScoreboardColumns).Assembly.GetManifestResourceStream("BonkBook.assets.taken.png");
             using var bytes = new MemoryStream();
             stream!.CopyTo(bytes);
-            var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
+            var tex = new Texture2D(2, 2, TextureFormat.RGBA32, true) { hideFlags = HideFlags.HideAndDontSave };
             if (!ImageConversion.LoadImage(tex, bytes.ToArray(), true)) throw new InvalidDataException("not a PNG");
             tex.filterMode = FilterMode.Bilinear;
             tex.wrapMode = TextureWrapMode.Clamp;
@@ -601,6 +616,12 @@ internal static partial class ScoreboardColumns
                 return (corners[0].x + corners[2].x) * 0.5f;
             }
 
+            float Middle(RectTransform rt)
+            {
+                rt.GetWorldCorners(corners);
+                return (corners[0].y + corners[1].y) * 0.5f;
+            }
+
             h.Row.Source.GetWorldCorners(corners);
             float colWidth = corners[2].x - corners[0].x;
             float delta = Center(h.Original) - Center(h.Row.Source);
@@ -623,12 +644,16 @@ internal static partial class ScoreboardColumns
                 float off = Center((RectTransform)h.Clones[0].transform) - Center((RectTransform)h.Row.Cells[0].transform);
                 Plugin.Log.LogDebug($"Scoreboard header aligned (knockouts header off by {delta:0.#} px, first added header off by {off:0.#} px).");
             }
-            for (int i = 0; i < Columns.Length; i++) AlignHeaderLabel(h, h.Labels[i], h.Icons[i]);
+            for (int i = 0; i < Columns.Length; i++)
+            {
+                if (h.Labels[i] is { } label) AlignHeaderLabel(h, label, h.Icons[i]);
+                else if (h.Icons[i] != null) h.Icons[i].position += new Vector3(0f, Middle(h.Original) - Middle(h.Icons[i]), 0f);
+            }
         }
     }
 
     /// <summary>
-    /// Lower an added header's label ("Taken", "vs You") towards the baseline of the header's own text ("Ping"), and in any case clear of the
+    /// Lower an added header's label ("vs You") towards the baseline of the header's own text ("Ping"), and in any case clear of the
     /// icon above it (at most a quarter of the header height), then apply <see cref="HeaderLabelLowering"/> of that,
     /// measured from <see cref="HeaderLabelRestY"/>. Cosmetic: failures are ignored.
     /// </summary>
