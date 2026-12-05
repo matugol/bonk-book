@@ -272,16 +272,20 @@ internal static class PlayerIdentity
         return null;
     }
 
+    /// <summary>A name without the game's &lt;noparse&gt; wrapper (names saved before 0.8.1 still have it).</summary>
+    internal static string PlainName(string? s) => (s ?? "").Replace("<noparse>", "").Replace("</noparse>", "");
+
     private static string GetName(ulong guid, PlayerInfo? info)
     {
         try
         {
-            var name = PlayerNameManager.GetPlayerName(guid, out bool isTemporary).nameWithNoParsedRichText;
-            if (!isTemporary && !string.IsNullOrEmpty(name)) return name;
+            // The game's names come wrapped in <noparse>; we store them plain (the UI adds its own <noparse>).
+            var name = PlainName(PlayerNameManager.GetPlayerName(guid, out bool isTemporary).nameWithNoParsedRichText);
+            if (!isTemporary && name.Length > 0) return name;
 
-            var fromPlayer = info != null && info.PlayerId != null ? info.PlayerId.PlayerNameNoRichText : null;
-            if (!string.IsNullOrEmpty(fromPlayer)) return fromPlayer!;
-            if (!string.IsNullOrEmpty(name)) return name;
+            var fromPlayer = PlainName(info != null && info.PlayerId != null ? info.PlayerId.PlayerNameNoRichText : null);
+            if (fromPlayer.Length > 0) return fromPlayer;
+            if (name.Length > 0) return name;
         }
         catch (Exception e)
         {

@@ -4,7 +4,7 @@ Technical reference: how tracking works, every config entry, the data format, th
 
 BepInEx 5 plugin for Super Battle Golf (Unity 6000.3, Mono) that tracks knockouts and eliminations: **yours** per opponent, and **lobby-wide** between any two players. Shown in an in-game menu (**K**) drawn in the game's own style, and as two columns on the game's Tab scoreboard ("Taken" and "vs You"). All-time stats are saved locally and, optionally, in Steam Cloud.
 
-GUID: `com.matugol.sbg.bonkbook` · Version: 0.8.0
+GUID: `com.matugol.sbg.bonkbook` · Version: 0.8.1
 
 ## What is tracked
 
@@ -101,7 +101,7 @@ Two columns right of the game's knockouts column, before Ping: **Taken**, then *
 1. Download **BepInExPack** 5.4.23.x for Super Battle Golf (Thunderstore) and extract it into the game folder, so that `BepInEx\`, `winhttp.dll` and `doorstop_config.ini` sit next to `Super Battle Golf.exe`.
 2. Run the game once so BepInEx creates its folders, then close it.
 3. Create the folder `<game>\BepInEx\plugins\BonkBook\` and copy `BonkBook.dll` into it, so the plugin is `<game>\BepInEx\plugins\BonkBook\BonkBook.dll`.
-4. Launch the game. `<game>\BepInEx\LogOutput.log` should contain `Hooks active: Knockout, SelfKnockout, Elimination, SelfElimination, Scoreboard, CourseStart, CourseEnd, EscPause, EscMenuBack` and `Bonk Book 0.8.0 loaded. Stats file: <path>. Toggle window with K.`
+4. Launch the game. `<game>\BepInEx\LogOutput.log` should contain `Hooks active: Knockout, SelfKnockout, Elimination, SelfElimination, Scoreboard, CourseStart, CourseEnd, EscPause, EscMenuBack` and `Bonk Book 0.8.1 loaded. Stats file: <path>. Toggle window with K.`
 
 Each recorded event is logged at Debug level (the lines include other players' Steam IDs), e.g. `KO: You -> Bob [steam:7656...]`, `Elim: Alice -> You [...]`, `Lobby KO: Alice -> Bob [steam:... -> steam:...]`. Ignored events (teammates, duplicates, driving range) and ignored toggle-key presses (with the reason, e.g. `text chat open`) are logged at Debug level.
 

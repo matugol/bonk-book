@@ -1973,5 +1973,5 @@ internal sealed class NativeStatsMenu
         return fallback;
     }
 
-    private static string Escape(string s) => "<noparse>" + s.Replace("</noparse>", "") + "</noparse>";
+    private static string Escape(string s) => "<noparse>" + PlayerIdentity.PlainName(s) + "</noparse>";
 }

@@ -259,6 +259,8 @@ public class StatsView
         foreach (var kv in Opponents)
             if (kv.Value == null) nullKeys.Add(kv.Key);
         foreach (var k in nullKeys) Opponents.Remove(k);
+        foreach (var k in Names.Keys.ToList()) Names[k] = PlayerIdentity.PlainName(Names[k]);
+        foreach (var o in Opponents.Values) o.LastKnownName = PlayerIdentity.PlainName(o.LastKnownName);
         RebuildPairIndex();
     }
 }
