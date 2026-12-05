@@ -1848,7 +1848,7 @@ internal sealed class NativeStatsMenu
         _lobbyBroken = !ok;
         foreach (var p in _lobby)
         {
-            p.Icon = p.Guid != 0 ? IconOf(p.Guid) : null;
+            if (p.Icon == null) p.Icon = p.Guid != 0 ? IconOf(p.Guid) : null; // Debug build: sample players may bring one
             if (p.IsLocal && p.Icon == null) p.Icon = LocalIcon(large: false);
             if (!p.IsLocal && p.Key.Length > 0) _iconByKey[p.Key] = p.Icon;
         }
