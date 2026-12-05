@@ -2,9 +2,9 @@
 
 A Super Battle Golf mod that keeps score of who knocked out whom.
 
-![Lobby tab: who knocked out whom, all time](docs/screenshots/lobby.png)
+![Lobby tab: who knocked out whom, all time](https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/lobby.png)
 
-![Rivals tab: your nemesis, favourite victim and closest rivalry](docs/screenshots/rivals.png)
+![Rivals tab: your nemesis, favourite victim and closest rivalry](https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/rivals.png)
 
 ## Features
 
@@ -12,14 +12,18 @@ A Super Battle Golf mod that keeps score of who knocked out whom.
 - **Rivals tab:** your record against everyone you have played with (with their Steam profile picture): knockouts and eliminations both ways, net score, holes and matches played together. Searchable and sortable. Cards on top name your **Nemesis**, **Favourite victim** and **Closest rivalry**.
 - **Three ranges:** this match, this session and all time.
 - **Two columns on the game's Tab scoreboard:** **Taken**, how often each player got knocked out this match (the game only shows knockouts dealt), and **vs You**, how often you knocked out each player, and they you.<br>
-  ![Tab scoreboard with the "Taken" and "vs You" columns](docs/screenshots/scoreboard.png)
+  ![Tab scoreboard with the "Taken" and "vs You" columns](https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/scoreboard.png)
 - Knockouts and eliminations follow the game's own rules: teammate knockouts and anything on the driving range don't count.
 - The menu is built from the game's own UI pieces, so it looks like part of the game.
 
 ## Install
 
+**With a mod manager (recommended):** install [Bonk Book from Thunderstore](https://thunderstore.io/c/super-battle-golf/p/matugol/BonkBook/) with [Gale](https://github.com/Kesomannen/gale) or [r2modman](https://github.com/ebkr/r2modmanPlus). BepInEx is installed for you. Start the game from the mod manager and press **K**.
+
+**Manually:**
+
 1. Install BepInExPack for Super Battle Golf (BepInEx 5, from Thunderstore) into the game folder, so that `BepInEx\` sits next to `Super Battle Golf.exe`. Start the game once, then close it.
-2. Download `BonkBook.dll` from [Releases](../../releases).
+2. Download `BonkBook.dll` from [GitHub Releases](https://github.com/matugol/bonk-book/releases).
 3. Put it in `<game folder>\BepInEx\plugins\BonkBook\BonkBook.dll`.
 4. Start the game and press **K**.
 
@@ -52,8 +56,8 @@ With Steam Cloud on, a compressed copy is kept next to the game's own cloud save
 
 ## More
 
-How it works, every setting, the data format, the Debug build and building from source: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+How it works, every setting, the data format, the Debug build and building from source: [docs/DEVELOPMENT.md](https://github.com/matugol/bonk-book/blob/main/docs/DEVELOPMENT.md).
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](https://github.com/matugol/bonk-book/blob/main/LICENSE).
