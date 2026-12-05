@@ -187,6 +187,17 @@ internal sealed class NativeStatsMenu
 
     public bool Visible => _visible;
 
+#if DEBUG
+    /// <summary>Debug build (auto screenshots, DebugTools.cs): rebuild on the next Tick.</summary>
+    internal void DebugRefresh() => _dirty = true;
+
+    /// <summary>Debug build: open, faded in and showing the current state.</summary>
+    internal bool DebugSettled => _visible && _anim >= 1f && !_dirty;
+
+    /// <summary>Debug build: completeness of the theme the menu was built with (see NativeTheme.MaxScore).</summary>
+    internal int DebugThemeScore => _builtScore;
+#endif
+
     // ---------------------------------------------------------------- open / close
 
     /// <summary>Show the menu. Returns false if it can't be built right now (no game font found yet).</summary>
@@ -332,6 +343,9 @@ internal sealed class NativeStatsMenu
     public void LateTick()
     {
         if (_root == null || !_visible || _anim < 0.5f) return;
+#if DEBUG
+        if (AutoScreenshots.Running) return; // unattended: no hover, wherever the real pointer happens to be
+#endif
         var mouse = PointerMouse();
         if (mouse != null) UpdateHover(mouse.position.ReadValue());
     }

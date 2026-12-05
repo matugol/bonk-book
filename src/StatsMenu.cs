@@ -29,6 +29,12 @@ internal sealed class StatsMenu
 
     public bool Visible => _native != null && _native.Visible;
 
+#if DEBUG
+    /// <summary>Debug build: the auto screenshots (DebugTools.cs) drive the menu without input.</summary>
+    internal NativeStatsMenu? DebugNative => _native;
+    internal ConfigEntry<bool> DebugGridShading => _gridShading;
+#endif
+
     public void Toggle()
     {
         if (Visible) Close();

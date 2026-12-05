@@ -2,7 +2,7 @@
 
 BepInEx 5 plugin for Super Battle Golf (Unity 6000.3, Mono) that tracks knockouts and eliminations: **yours** per opponent, and **lobby-wide** between any two players. Shown in an in-game menu (**K**) drawn in the game's own style, and as a "vs You" column on the game's Tab scoreboard. All-time stats are saved locally and, optionally, in Steam Cloud.
 
-GUID: `com.matias.sbg.knockoutstats` · Version: 0.6.3
+GUID: `com.matias.sbg.knockoutstats` · Version: 0.6.4
 
 ## What is tracked
 
@@ -92,7 +92,7 @@ A separate **"vs You"** column right of the knockouts column (before Ping). Each
 1. Download **BepInExPack** 5.4.23.x for Super Battle Golf (Thunderstore) and extract it into the game folder, so that `BepInEx\`, `winhttp.dll` and `doorstop_config.ini` sit next to `Super Battle Golf.exe`.
 2. Run the game once so BepInEx creates its folders, then close it.
 3. Copy `KnockoutStats.dll` to `<game>\BepInEx\plugins\KnockoutStats\`.
-4. Launch the game. `<game>\BepInEx\LogOutput.log` should contain `Hooks active: Knockout, SelfKnockout, Elimination, SelfElimination, Scoreboard, CourseStart, CourseEnd, EscPause, EscMenuBack` and `KnockoutStats 0.6.3 loaded. Stats file: <path>. Toggle window with K.`
+4. Launch the game. `<game>\BepInEx\LogOutput.log` should contain `Hooks active: Knockout, SelfKnockout, Elimination, SelfElimination, Scoreboard, CourseStart, CourseEnd, EscPause, EscMenuBack` and `KnockoutStats 0.6.4 loaded. Stats file: <path>. Toggle window with K.`
 
 Each recorded event is logged at Debug level (the lines include other players' Steam IDs), e.g. `KO: You -> Bob [steam:7656...]`, `Elim: Alice -> You [...]`, `Lobby KO: Alice -> Bob [steam:... -> steam:...]`. Ignored events (teammates, duplicates, driving range) and ignored toggle-key presses (with the reason, e.g. `text chat open`) are logged at Debug level.
 
@@ -105,7 +105,7 @@ Each recorded event is logged at Debug level (the lines include other players' S
   - `[Scoreboard] Range`: `Match` (default), `Session` or `AllTime`: which stats the column shows. Match = the current course (kept on the driving range afterwards until the next course). Can be changed while the game runs.
   - `[Storage] SteamCloud`: default `true`. Also keep the stats in Steam Cloud (see "Steam Cloud" below). Read at startup. Off while the Debug build's debug keys are on.
   - `[Storage] CloudSyncedHere`: internal, set automatically after the first Steam Cloud sync on this PC. While it is `true`, a missing stats file counts as a reset (see "Steam Cloud").
-  - `[Debug] EnableDebugKeys`: only registered by the Debug build, see "Debug build".
+  - `[Debug] EnableDebugKeys`, `AutoScreenshots`, `AutoScreenshotsQuit`: only registered by the Debug build, see "Debug build".
   - While the menu is open the mouse cursor is always unlocked and the game is in its pause-menu input mode (`InputMode.Paused`), so the camera doesn't move and clicks don't reach the game; both are released when the menu closes (the input mode not if the game's own pause menu is open).
   - Entries of older versions (`[General] ToggleKeyMigrated`, `FreeCursorWhileOpen`, `BlockGameInputWhileOpen`, `[Window] X`, `Y`, `Style`, `Scale`, `[Scoreboard] RangeMigrated`) are no longer used; BepInEx keeps them in the file, you can delete them.
 - **Stats:** `<game>\BepInEx\config\com.matias.sbg.knockoutstats.stats.json` (all-time only)
@@ -167,6 +167,28 @@ Output: `bin\Debug\netstandard2.1\KnockoutStats.dll` (install it instead of the 
 - The driving-range / "local player known" checks of the real hooks are skipped for injected events, so they work anywhere, including the main menu.
 - While the debug keys are on, **all** stats (real events too) are read from and written to the `.debug.json` file; the normal stats file and Steam Cloud are not touched. Set it back to `false` to return to your real stats. Delete the debug file to start over.
 
+### Auto screenshots (no input needed)
+
+For checking the menu while someone else uses the PC: the Debug build captures the menu by itself, without any mouse or keyboard input.
+
+- `[Debug] AutoScreenshots` (default `false`): set it to `true` and start the game. This turns on debug mode like `EnableDebugKeys` (debug stats file, hotkeys), so your real stats are never touched.
+  1. It sets `Application.runInBackground = true`, so the game keeps rendering while it is unfocused or behind other windows. Don't minimise it.
+  2. It waits until the main menu (or a lobby) is up, plus 5 s. No lobby is needed: the sample players and "You" are listed in the Lobby grid at the main menu too.
+  3. It opens the menu, retrying for up to 60 s until the game's UI font is loaded.
+  4. For each sample (3, 6, 8 and 16 players, then the big-numbers sample with 6 players), it fills the sample (as Ctrl+F7 / Ctrl+Alt+F7 / Ctrl+Shift+F7 would). Then it captures the Lobby tab (cells *Both*, shading on) and the Rivals tab, both on *This match*, which is exactly the sample.
+  5. For the 6-player sample it also captures the Lobby tab in *KOs* mode and with shading off.
+  6. If it runs in a lobby, it then shows the game's Tab scoreboard (`Scoreboard.Show()`), captures it and hides it again. At the main menu there is no scoreboard, so this step is skipped.
+- Files go to `<game>\BepInEx\KnockoutStats-screens\auto-<yyyyMMdd-HHmmss>\`:
+  - `lobby-3-both.png`, `lobby-6-both.png`, `lobby-6-kos.png`, `lobby-6-both-noshading.png`, `lobby-8-both.png`, `lobby-16-both.png`, `lobby-big-both.png`
+  - `rivals-3.png`, `rivals-6.png`, `rivals-8.png`, `rivals-16.png`, `rivals-big.png`
+  - `scoreboard.png` (only in a lobby)
+  - `done.txt`, written last and also after a failure. Its first line is `OK`, `DONE WITH ERRORS` or `FAILED` with the reason. It then lists the scenes, the screen size, the menu's theme completeness and each capture.
+  - The menu is then closed, and the cell mode, tab and shading setting go back to normal.
+- `[Debug] AutoScreenshotsQuit` (default `false`): quit the game (`Application.Quit`) when the run is done.
+- Captures are the game's own rendered frame (`ScreenCapture.CaptureScreenshotAsTexture` at the end of the frame, with the game UI and this menu's overlay canvas). They are not a desktop grab, so other windows on top don't matter.
+- While the run drives the menu, the menu ignores the real mouse pointer (no hover highlight).
+- Like the hotkeys, each sample adds to Session and All time in the debug stats file.
+
 ## Limitations
 
 - **Client-side.** Only matches you play in are recorded (lobby-wide stats only cover what happened while you were in the lobby). Nothing is shared with other players.
@@ -203,7 +225,7 @@ Source layout:
 - `src/KnockoutTracker.cs` = recording, ranges, persistence and backups; `src/SteamCloud.cs` = the Steam Cloud copy; `src/PlayerIdentity.cs` = player keys (Steam / EOS / name) and merging.
 - `src/Patches/InfoFeedPatches.cs` = kill-feed hooks; `src/Patches/CoursePatches.cs` = course start/end; `src/Patches/ScoreboardPatches.cs` + `src/ScoreboardColumns.cs` = the "vs You" column; `src/Patches/MenuInputPatches.cs` = Esc handling.
 - `src/StatsMenu.cs` = opening/closing the menu (Esc handling, turning it off after an error); `src/StatsModel.cs` = menu state and data shaping (ranges, grid cells, rivals, callouts).
-- `src/DebugTools.cs` = everything only the Debug build has (debug keys, sample lobbies, scoreboard dumps), inside `#if DEBUG`.
+- `src/DebugTools.cs` = everything only the Debug build has (debug keys, sample lobbies, scoreboard dumps, auto screenshots), inside `#if DEBUG`.
 - `src/Ui/` = native menu (`NativeStatsMenu`), asset harvesting (`NativeTheme`), uGUI helpers (`UiKit`), grid cell text colours (`CellInk`).
 
 ## License

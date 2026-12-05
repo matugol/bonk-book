@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>KnockoutStats</AssemblyName>
     <RootNamespace>KnockoutStats</RootNamespace>
-    <Version>0.6.3</Version>
+    <Version>0.6.4</Version>
 
     <!-- Consumed by BepInEx.PluginInfoProps to generate the MyPluginInfo class. -->
     <BepInExPluginGuid>com.matias.sbg.knockoutstats</BepInExPluginGuid>
@@ -71,6 +71,8 @@
     <Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(ManagedDir)UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
     <!-- Debug build screenshot key (Ctrl+F6, DebugTools.cs). -->
     <Reference Include="UnityEngine.ScreenCaptureModule"><HintPath>$(ManagedDir)UnityEngine.ScreenCaptureModule.dll</HintPath><Private>false</Private></Reference>
+    <!-- Debug build auto screenshots: Texture2D.EncodeToPNG (DebugTools.cs). -->
+    <Reference Include="UnityEngine.ImageConversionModule" Condition="'$(Configuration)' == 'Debug'"><HintPath>$(ManagedDir)UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 
   <!--
