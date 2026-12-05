@@ -48,9 +48,11 @@ public class Plugin : BaseUnityPlugin
             "Key that shows/hides the stats window (UnityEngine.InputSystem.Key name, e.g. K, F8, F9). None disables it. " +
             "Ignored while you are typing (chat, dev console, any focused text field).");
         var sbEnabled = Config.Bind("Scoreboard", "Enabled", true,
-            "Add a 'vs You' column (you KO'd them / they KO'd you) to the game's Tab scoreboard. Applied at startup.");
+            "Add two columns to the game's Tab scoreboard: 'Taken' (how often each player was knocked out this match) and " +
+            "'vs You' (you KO'd them / they KO'd you). Applied at startup.");
         var sbRange = Config.Bind("Scoreboard", "Range", ScoreboardRange.Match,
-            "Which stats the scoreboard column shows: Match (the current course), Session or AllTime.");
+            "Which stats the scoreboard's 'vs You' column shows: Match (the current course), Session or AllTime. " +
+            "The 'Taken' column always shows this match, like the game's own knockouts column.");
         var gridShading = Config.Bind("Window", "GridShading", true,
             "Lobby grid: shade cells by value (heatmap). Also switchable in the menu.");
         var steamCloud = Config.Bind("Storage", "SteamCloud", true,

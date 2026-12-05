@@ -688,8 +688,8 @@ internal static partial class ScoreboardColumns
             }
             foreach (var row in Rows.Values)
             {
-                if (row.Cell == null) continue;
-                row.Cell.GetComponent<RectTransform>()?.GetWorldCorners(corners);
+                if (!row.Alive) continue;
+                row.Cells[0].GetComponent<RectTransform>()?.GetWorldCorners(corners);
                 sb.AppendLine($"  our cell in {row.Entry.name}: world ({(corners[0].x + corners[2].x) * 0.5f:0},{(corners[0].y + corners[1].y) * 0.5f:0})");
                 break;
             }
@@ -845,10 +845,14 @@ internal static class ShowcaseScoreboard
     private static string? HeroOf(ulong guid) =>
         guid >= GuidBase && guid - GuidBase < (ulong)Standings.Length ? Standings[guid - GuidBase].Name : null;
 
-    /// <summary>A hero's row: the game found no player for the guid, so it has no name, the default face and no ping.</summary>
+    /// <summary>
+    /// Your row is named "You". A hero's row: the game found no player for the guid, so it has no name, the default
+    /// face and no ping.
+    /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void Fill(ScoreboardEntry entry, ulong guid)
     {
+        if (Active && guid == _local.playerGuid) entry.name.text = "You"; // not the offline lobby's "Player 1"
         if (HeroOf(guid) is not { } hero) return;
         int ping = Standings[guid - GuidBase].Ping;
         entry.name.text = hero;
@@ -1209,11 +1213,13 @@ internal sealed class AutoScreenshots : MonoBehaviour
         Step("scoreboard: lobby", () => Plugin.Tracker.ShowcaseLobby(six: true));
         _harmony ??= new Harmony(MyPluginInfo.PLUGIN_GUID + ".autoscreenshots");
         if (!Step("scoreboard: players", () => ShowcaseScoreboard.Begin(_harmony, Plugin.Tracker.Match))) yield break;
-        // The scoreboard is part of the HUD: show the HUD again (power bar, name tags and button prompts stay hidden).
+        // The scoreboard is part of the HUD: show the HUD again (power bar, name tags and button prompts stay hidden),
+        // except the marker over your ball.
         Step("HUD", () =>
         {
             GameManager.UnhideUiGroup(UiHidingGroup.HUD);
             HudManager.Show(instant: true);
+            Note($"hid {ShowWorldspaceIcons(false)} worldspace icons (ball marker)");
         });
         yield return new WaitForSecondsRealtime(0.5f);
         if (Step("show scoreboard", () => ShowScoreboard(true)))
@@ -1224,6 +1230,7 @@ internal sealed class AutoScreenshots : MonoBehaviour
             Step("hide scoreboard", () => ShowScoreboard(false));
             yield return new WaitForSecondsRealtime(0.5f);
         }
+        Step("worldspace icons", () => ShowWorldspaceIcons(true));
         ShowcaseScoreboard.End();
     }
 
@@ -1255,6 +1262,32 @@ internal sealed class AutoScreenshots : MonoBehaviour
             GameManager.HideUiGroup(hud);
             HudManager.Hide(instant: true);
         }
+    }
+
+    private static readonly List<GameObject> HiddenIcons = new();
+
+    /// <summary>
+    /// The game's worldspace icons (the marker with an arrow over your ball, hole and dispenser icons): hides the active
+    /// ones, or shows the hidden ones again. Returns how many.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int ShowWorldspaceIcons(bool show)
+    {
+        if (show)
+        {
+            foreach (var go in HiddenIcons) if (go != null) go.SetActive(true);
+        }
+        else
+        {
+            foreach (var icon in UnityEngine.Object.FindObjectsByType<WorldspaceIconUi>(FindObjectsSortMode.None))
+            {
+                icon.gameObject.SetActive(false);
+                HiddenIcons.Add(icon.gameObject);
+            }
+        }
+        int n = HiddenIcons.Count;
+        if (show) HiddenIcons.Clear();
+        return n;
     }
 
     // ---------------------------------------------------------------- capture

@@ -11,8 +11,8 @@ A Super Battle Golf mod that keeps score of who knocked out whom.
 - **Lobby tab:** a grid of everyone in your lobby, attacker by victim, with row and column totals. Show knockouts, eliminations or both. Cells are shaded by value, so the one-sided rivalries stand out.
 - **Rivals tab:** your record against everyone you have played with (with their Steam profile picture): knockouts and eliminations both ways, net score, holes and matches played together. Searchable and sortable. Cards on top name your **Nemesis**, **Favourite victim** and **Closest rivalry**.
 - **Three ranges:** this match, this session and all time.
-- **"vs You" column** on the game's Tab scoreboard: how often you knocked out each player, and they you.<br>
-  ![Tab scoreboard with the "vs You" column](docs/screenshots/scoreboard.png)
+- **Two columns on the game's Tab scoreboard:** **Taken**, how often each player got knocked out this match (the game only shows knockouts dealt), and **vs You**, how often you knocked out each player, and they you.<br>
+  ![Tab scoreboard with the "Taken" and "vs You" columns](docs/screenshots/scoreboard.png)
 - Knockouts and eliminations follow the game's own rules: teammate knockouts and anything on the driving range don't count.
 - The menu is built from the game's own UI pieces, so it looks like part of the game.
 
@@ -32,8 +32,8 @@ A Super Battle Golf mod that keeps score of who knocked out whom.
 |---|---|---|
 | `[General] ToggleKey` | `K` | Any Unity Input System key name (`F8`, `F9`, ...), or `None`. |
 | `[Window] GridShading` | `true` | Heatmap shading in the Lobby grid (also a button in the menu). |
-| `[Scoreboard] Enabled` | `true` | The "vs You" column on the Tab scoreboard. |
-| `[Scoreboard] Range` | `Match` | What that column counts: `Match`, `Session` or `AllTime`. |
+| `[Scoreboard] Enabled` | `true` | The "Taken" and "vs You" columns on the Tab scoreboard. |
+| `[Scoreboard] Range` | `Match` | What "vs You" counts: `Match`, `Session` or `AllTime` ("Taken" is always this match). |
 | `[Storage] SteamCloud` | `true` | Also keep your stats in Steam Cloud. |
 
 ## Your stats

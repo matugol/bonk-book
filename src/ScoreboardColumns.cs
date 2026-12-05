@@ -16,19 +16,20 @@ public enum ScoreboardRange
 }
 
 /// <summary>
-/// Adds a "vs You" column to the game's Tab scoreboard: "&lt;you KO'd them&gt; / &lt;they KO'd you&gt;" per row.
+/// Adds two columns to the game's Tab scoreboard, right after its knockouts column: "Taken" (how often each player was
+/// knocked out this match) and "vs You" ("&lt;you KO'd them&gt; / &lt;they KO'd you&gt;").
 ///
 /// Driven by a postfix on ScoreboardEntry.PopulateWith (see Patches/ScoreboardPatches.cs). The game pools rows and
-/// calls PopulateWith again on every refresh, so each row gets its cell once and it is reused.
+/// calls PopulateWith again on every refresh, so each row gets its cells once and they are reused.
 ///
 /// Row layout (from the debug dump): the row's "Stats" HorizontalLayoutGroup (child sizes not controlled, fixed
-/// preferred width via LayoutElement) holds Wins | Finishes | Strokes | Knockouts | Ping cells of 100/90 px. The cell is
-/// a clone of the whole "Knockouts" cell (medal hidden), inserted right after it; "Stats" is widened by one cell and the
-/// row's info background (stretched, ignoreLayout) shrunk by the same amount, so the name area gives up the space and
-/// nothing overlaps Ping.
+/// preferred width via LayoutElement) holds Wins | Finishes | Strokes | Knockouts | Ping cells of 100/90 px. Each cell
+/// is a clone of the whole "Knockouts" cell (medal hidden), inserted after it; "Stats" is widened by one cell per column
+/// and the row's info background (stretched, ignoreLayout) shrunk by the same amount, so the name area gives up the
+/// space and nothing overlaps Ping.
 ///
 /// Header: after the header cell above the knockouts column (an icon in a HorizontalLayoutGroup, found by name or
-/// position) a new cell is inserted: a smaller copy of that icon with a "vs You" label styled like the header's "Ping"
+/// position) one cell per column is inserted: a smaller copy of that icon with a label styled like the header's "Ping"
 /// text. After the next layout pass the original knockouts header is compared with the row's knockouts cell; if the
 /// header group moved differently than the rows (alignment), its padding is corrected once.
 ///
@@ -37,10 +38,15 @@ public enum ScoreboardRange
 /// </summary>
 internal static partial class ScoreboardColumns
 {
-    private const string CellName = "BonkBook_VsYou";
-    private const string HeaderName = "BonkBook_VsYouHeader";
-    private const string HeaderText = "vs You";
-    /// <summary>"vs You" label's resting height above the header cell's bottom, as a share of the header height.</summary>
+    /// <summary>The added columns, left to right after the game's knockouts column: cell name, header name, label.</summary>
+    private static readonly (string Cell, string Header, string Label)[] Columns =
+    {
+        ("BonkBook_Taken", "BonkBook_TakenHeader", "Taken"),
+        ("BonkBook_VsYou", "BonkBook_VsYouHeader", "vs You"),
+    };
+    private const int TakenColumn = 0;
+    private const int VsYouColumn = 1;
+    /// <summary>Header labels' resting height above the header cell's bottom, as a share of the header height.</summary>
     private const float HeaderLabelRestY = 0.02f;
     /// <summary>
     /// How much of the lowering computed by <see cref="AlignHeaderLabel"/> (onto the "Ping" baseline, clear of the icon)
@@ -55,12 +61,15 @@ internal static partial class ScoreboardColumns
     private sealed class Row
     {
         public ScoreboardEntry Entry = null!;
-        public GameObject Cell = null!;
-        public TMP_Text Text = null!;
+        public readonly GameObject[] Cells = new GameObject[Columns.Length];
+        public readonly TMP_Text[] Texts = new TMP_Text[Columns.Length];
         public RectTransform Source = null!; // the original knockouts cell (child of the stats layout group)
         public ulong Guid;
 
+        public bool Alive => Entry != null && Array.TrueForAll(Cells, c => c != null);
+
         // Widening applied to the row (undone on Disable).
+        public float ColumnWidth; // one cell plus spacing
         public float Widened;
         public LayoutElement? StatsLayout;
         public RectTransform? InfoBackground;
@@ -71,11 +80,11 @@ internal static partial class ScoreboardColumns
     {
         public RectTransform Group = null!;
         public RectTransform Original = null!; // header cell above the knockouts column
-        public GameObject Clone = null!;
+        public readonly GameObject[] Clones = new GameObject[Columns.Length];
+        public readonly RectTransform[] Icons = new RectTransform[Columns.Length]; // smaller copies of the knockouts icon
+        public readonly TMP_Text[] Labels = new TMP_Text[Columns.Length];          // "Taken", "vs You"
         public Row Row = null!;
         public bool Checked;
-        public RectTransform Icon = null!;  // our smaller copy of the knockouts icon
-        public TMP_Text Label = null!;      // "vs You"
         public TMP_Text? Template;          // the header's own text ("Ping"), for the baseline
         public float Height;
     }
@@ -116,7 +125,7 @@ internal static partial class ScoreboardColumns
             var row = GetOrCreateRow(entry);
             if (row == null) return;
             row.Guid = playerGuid;
-            SetCell(row.Text, playerGuid);
+            SetCells(row);
         }
         catch (Exception e)
         {
@@ -139,7 +148,7 @@ internal static partial class ScoreboardColumns
             bool needsLayout = false;
             foreach (var row in Rows.Values)
             {
-                if (row.Entry == null || row.Cell == null || !row.Entry.gameObject.activeInHierarchy) continue;
+                if (!row.Alive || !row.Entry.gameObject.activeInHierarchy) continue;
                 if (!HeaderDoneFor.Contains(ParentId(row.Entry))) { needsLayout = true; break; }
             }
             foreach (var h in Headers)
@@ -152,7 +161,7 @@ internal static partial class ScoreboardColumns
                 foreach (var kv in Rows)
                 {
                     var row = kv.Value;
-                    if (row.Entry == null || row.Cell == null) { DeadRows.Add(kv.Key); continue; }
+                    if (!row.Alive) { DeadRows.Add(kv.Key); continue; }
                     if (!row.Entry.gameObject.activeInHierarchy) continue;
                     EnsureHeader(row);
                     if (_disabled) return;
@@ -165,7 +174,7 @@ internal static partial class ScoreboardColumns
             {
                 _shownVersion = statsVersion;
                 foreach (var row in Rows.Values)
-                    if (row.Text != null && row.Entry != null) SetCell(row.Text, row.Guid);
+                    if (row.Alive) SetCells(row);
             }
         }
         catch (Exception e)
@@ -196,7 +205,7 @@ internal static partial class ScoreboardColumns
     private static Row? GetOrCreateRow(ScoreboardEntry entry)
     {
         int id = entry.GetInstanceID();
-        if (Rows.TryGetValue(id, out var row) && row.Cell != null && row.Text != null) return row;
+        if (Rows.TryGetValue(id, out var row) && row.Alive) return row;
 
         var label = GetKnockoutsLabel(entry);
         if (label == null)
@@ -211,87 +220,92 @@ internal static partial class ScoreboardColumns
             return null;
         }
 
-        // Reuse a clone that survived (e.g. our cache lost track of it) instead of duplicating it.
-        var existing = source.parent != null ? source.parent.Find(CellName) : null;
-        GameObject clone;
-        if (existing != null)
-        {
-            clone = existing.gameObject;
-        }
-        else
-        {
-            clone = UnityEngine.Object.Instantiate(source.gameObject, Staging, false);
-            UiKit.StripGameComponents(clone);
-            clone.transform.SetParent(source.parent, false);
-        }
-        clone.name = CellName;
-
-        // Hide the clone's copy of the knockouts medal (it's a child of the cell in the original, if anywhere).
+        row = new Row { Entry = entry, Source = source };
         var medal = GetKnockoutMedal(entry);
-        if (medal != null && medal.transform != source && medal.transform.IsChildOf(source))
+        int added = 0;
+        for (int i = 0; i < Columns.Length; i++)
         {
-            var medalCopy = clone.transform.Find(UiKit.RelativePath(source, medal.transform));
-            if (medalCopy != null)
+            // Reuse a clone that survived (e.g. our cache lost track of it) instead of duplicating it.
+            var existing = source.parent != null ? source.parent.Find(Columns[i].Cell) : null;
+            GameObject clone;
+            if (existing != null)
             {
-                medalCopy.gameObject.SetActive(false);
-                medalCopy.name += " (Bonk Book hidden)"; // the game never touches the copy; keep it off
+                clone = existing.gameObject;
             }
+            else
+            {
+                clone = UnityEngine.Object.Instantiate(source.gameObject, Staging, false);
+                UiKit.StripGameComponents(clone);
+                clone.transform.SetParent(source.parent, false);
+                clone.name = Columns[i].Cell;
+                added++;
+            }
+
+            // Hide the clone's copy of the knockouts medal (it's a child of the cell in the original, if anywhere).
+            if (medal != null && medal.transform != source && medal.transform.IsChildOf(source))
+            {
+                var medalCopy = clone.transform.Find(UiKit.RelativePath(source, medal.transform));
+                if (medalCopy != null)
+                {
+                    medalCopy.gameObject.SetActive(false);
+                    medalCopy.name += " (Bonk Book hidden)"; // the game never touches the copy; keep it off
+                }
+            }
+
+            TMP_Text? text = label.transform == source
+                ? clone.GetComponent<TMP_Text>()
+                : clone.transform.Find(UiKit.RelativePath(source, label.transform))?.GetComponent<TMP_Text>();
+            if (text == null)
+            {
+                if (existing == null) UnityEngine.Object.Destroy(clone);
+                Disable("could not find the label inside the cloned knockouts cell");
+                return null;
+            }
+            text.richText = true;
+            text.fontStyle = FontStyles.Normal;
+            text.overflowMode = TextOverflowModes.Overflow;
+            text.textWrappingMode = TextWrappingModes.NoWrap;
+            // "1234 / 567" must fit the cell: big values shrink (never grow) to the label's width; small ones keep the
+            // game's size and overflow behaviour exactly as before (see SetCell).
+            text.fontSizeMax = text.fontSize;
+            text.fontSizeMin = Mathf.Max(8f, text.fontSize * 0.45f);
+            text.enableAutoSizing = false;
+
+            clone.transform.SetSiblingIndex(source.GetSiblingIndex() + 1 + i);
+            row.Cells[i] = clone;
+            row.Texts[i] = text;
         }
 
-        TMP_Text? text = label.transform == source
-            ? clone.GetComponent<TMP_Text>()
-            : clone.transform.Find(UiKit.RelativePath(source, label.transform))?.GetComponent<TMP_Text>();
-        if (text == null)
-        {
-            UnityEngine.Object.Destroy(clone);
-            Disable("could not find the label inside the cloned knockouts cell");
-            return null;
-        }
-        text.richText = true;
-        text.fontStyle = FontStyles.Normal;
-        text.overflowMode = TextOverflowModes.Overflow;
-        text.textWrappingMode = TextWrappingModes.NoWrap;
-        // "1234 / 567" must fit the cell: big values shrink (never grow) to the label's width; small ones keep the
-        // game's size and overflow behaviour exactly as before (see SetCell).
-        text.fontSizeMax = text.fontSize;
-        text.fontSizeMin = Mathf.Max(8f, text.fontSize * 0.45f);
-        text.enableAutoSizing = false;
-
-        row = new Row
-        {
-            Entry = entry,
-            Cell = clone,
-            Text = text,
-            Source = source,
-        };
-
-        clone.transform.SetSiblingIndex(source.GetSiblingIndex() + 1);
-        if (existing == null) Widen(row);
-        clone.SetActive(true);
+        Widen(row, added);
+        foreach (var cell in row.Cells) cell.SetActive(true);
 
         Rows[id] = row;
-        Plugin.Log.LogDebug($"Scoreboard: added '{CellName}' to row {entry.name} " +
+        Plugin.Log.LogDebug($"Scoreboard: added {added} of {Columns.Length} columns to row {entry.name} " +
                             $"(after '{source.name}' in '{source.parent!.name}', widened by {row.Widened:0})");
         return row;
     }
 
     /// <summary>
-    /// Make room for the new cell: grow the stats group's fixed preferred width by one cell and shrink the stretched
-    /// info background (which is sized to end where the stats begin) by the same amount.
+    /// Make room for the new cells: grow the stats group's fixed preferred width by one cell per column and shrink the
+    /// stretched info background (which is sized to end where the stats begin) by the same amount. Only the
+    /// <paramref name="added"/> new cells widen the row; reused ones were widened when they were made. All of it is
+    /// recorded, so <see cref="Unwiden"/> undoes it.
     /// </summary>
-    private static void Widen(Row row)
+    private static void Widen(Row row, int added)
     {
         var stats = row.Source.parent as RectTransform;
         if (stats == null) return;
         float w = row.Source.rect.width > 1f ? row.Source.rect.width : row.Source.sizeDelta.x;
         if (stats.TryGetComponent<HorizontalLayoutGroup>(out var group)) w += group.spacing;
         if (w <= 1f) return;
-        row.Widened = w;
+        row.ColumnWidth = w;
+        row.Widened = w * Columns.Length;
+        float grow = w * added;
 
         if (stats.TryGetComponent<LayoutElement>(out var le) && le.preferredWidth > 0f)
         {
-            le.preferredWidth += w;
-            if (le.minWidth > 0f) le.minWidth += w;
+            le.preferredWidth += grow;
+            if (le.minWidth > 0f) le.minWidth += grow;
             row.StatsLayout = le;
         }
 
@@ -304,8 +318,8 @@ internal static partial class ScoreboardColumns
             {
                 // Stats is the last layout child (right side) in free-for-all rows; mirrored rows shrink the other edge.
                 row.InfoOnLeft = stats.GetSiblingIndex() > IndexOfFirstLayoutChild(stats.parent);
-                if (row.InfoOnLeft) rt.offsetMax -= new Vector2(w, 0f);
-                else rt.offsetMin += new Vector2(w, 0f);
+                if (row.InfoOnLeft) rt.offsetMax -= new Vector2(grow, 0f);
+                else rt.offsetMin += new Vector2(grow, 0f);
                 row.InfoBackground = rt;
             }
         }
@@ -365,8 +379,8 @@ internal static partial class ScoreboardColumns
 
     /// <summary>
     /// Find the header cell above this row's knockouts column: a child of a HorizontalLayoutGroup outside the rows,
-    /// horizontally centred on the column, at most ~2.5 row heights above the top of the row list. Insert a
-    /// "vs You" label right after it. If none is found, the column just has no header.
+    /// horizontally centred on the column, at most ~2.5 row heights above the top of the row list. Insert one header
+    /// cell per column right after it. If none is found, the columns just have no header.
     /// </summary>
     private static void EnsureHeader(Row row)
     {
@@ -386,9 +400,9 @@ internal static partial class ScoreboardColumns
         float colWidth = corners[2].x - corners[0].x;
         float rowHeight = corners[1].y - corners[0].y;
         // The rows were already widened, the header not yet. When the stats grew leftward (Ping kept its place) the
-        // knockouts cell moved left by one column, so the untouched header's knockouts icon is above where the cell
-        // WAS - i.e. above our clone. Matching against the moved cell would pick the column to its left.
-        if (row.InfoOnLeft && row.Cell.transform is RectTransform cellRt)
+        // knockouts cell moved left by one column per added column, so the untouched header's knockouts icon is above
+        // where the cell WAS - i.e. above our last clone. Matching against the moved cell would pick a column to its left.
+        if (row.InfoOnLeft && row.Cells[Columns.Length - 1].transform is RectTransform cellRt)
         {
             cellRt.GetWorldCorners(corners);
             colCenter = (corners[0].x + corners[2].x) * 0.5f;
@@ -416,7 +430,7 @@ internal static partial class ScoreboardColumns
         {
             var parent = rt.parent;
             if (parent == null || parent.GetComponent<HorizontalLayoutGroup>() == null) continue;
-            if (rt.name == HeaderName || rt.name == CellName) continue;
+            if (IsOurs(rt.name)) continue;
             if (rt.GetComponentInParent<ScoreboardEntry>(true) != null) continue;
             if (rt.GetComponentInParent<ScoreboardStat>(true) != null) continue;
             if (rt.GetComponentInChildren<Graphic>(false) == null) continue;
@@ -443,47 +457,63 @@ internal static partial class ScoreboardColumns
         if (byName != null) best = byName;
         if (best == null || best.parent is not RectTransform group)
         {
-            Plugin.Log.LogInfo("Scoreboard: no header cell found above the knockouts column; the 'vs You' column has no header.");
+            Plugin.Log.LogInfo("Scoreboard: no header cell found above the knockouts column; the added columns have no header.");
             return;
         }
-        if (group.Find(HeaderName) != null) return;
+        if (group.Find(Columns[0].Header) != null) return;
 
         // Text style: a label of the same header row ("Ping", "Score"), else the row's own label.
         TMP_Text? template = null;
         foreach (Transform child in group)
         {
-            if (child.name == HeaderName || !child.TryGetComponent<TMP_Text>(out var t)) continue;
+            if (IsOurs(child.name) || !child.TryGetComponent<TMP_Text>(out var t)) continue;
             if (template == null || child.name.IndexOf("Ping", StringComparison.OrdinalIgnoreCase) >= 0) template = t;
         }
-        var style = template != null ? template : row.Text;
+        var style = template != null ? template : row.Texts[0];
 
-        // Same shift as the rows got (cell + spacing), so the header cells before it move exactly like the row cells.
+        // Same shift as the rows got (cell + spacing), so the header cells before them move exactly like the row cells.
         float spacing = group.TryGetComponent<HorizontalLayoutGroup>(out var hg) ? hg.spacing : 0f;
-        float headerWidth = row.Widened > 0f ? Mathf.Max(40f, row.Widened - spacing) : best.rect.width;
+        float headerWidth = row.ColumnWidth > 0f ? Mathf.Max(40f, row.ColumnWidth - spacing) : best.rect.width;
         float headerHeight = Mathf.Max(best.rect.height, template != null ? template.rectTransform.rect.height : 0f);
         if (headerHeight < 30f) headerHeight = 60f;
 
-        // The new header cell: a copy of the knockout icon cell (smaller, at the top) with "vs You" under it.
-        var cell = new GameObject(HeaderName, typeof(RectTransform)) { layer = best.gameObject.layer };
+        var header = new Header { Group = group, Original = best, Row = row, Template = template, Height = headerHeight };
+        for (int i = 0; i < Columns.Length; i++)
+        {
+            var cell = AddHeaderCell(best, Columns[i].Header, Columns[i].Label, style, headerWidth, headerHeight,
+                out header.Icons[i], out header.Labels[i]);
+            cell.transform.SetSiblingIndex(best.GetSiblingIndex() + 1 + i);
+            header.Clones[i] = cell;
+        }
+        Headers.Add(header);
+        Plugin.Log.LogDebug($"Scoreboard: {Columns.Length} header cells inserted after '{best.name}' in '{group.name}' " +
+                            $"(icon copy + label styled like {(template != null ? $"'{template.name}'" : "the row label")}).");
+    }
+
+    /// <summary>A header cell in the header row of <paramref name="best"/>: a smaller copy of that icon at the top, with a small label under it.</summary>
+    private static GameObject AddHeaderCell(RectTransform best, string name, string label, TMP_Text style, float width,
+        float height, out RectTransform iconRt, out TMP_Text text)
+    {
+        var cell = new GameObject(name, typeof(RectTransform)) { layer = best.gameObject.layer };
         cell.SetActive(false);
         var crt = (RectTransform)cell.transform;
         crt.SetParent(Staging, false);
-        crt.sizeDelta = new Vector2(headerWidth, headerHeight);
+        crt.sizeDelta = new Vector2(width, height);
         var cle = cell.AddComponent<LayoutElement>();
-        cle.preferredWidth = headerWidth;
-        cle.preferredHeight = headerHeight;
+        cle.preferredWidth = width;
+        cle.preferredHeight = height;
 
         var icon = UnityEngine.Object.Instantiate(best.gameObject, Staging, false);
         UiKit.StripGameComponents(icon);
         icon.name = "Icon";
-        var irt = (RectTransform)icon.transform;
-        irt.SetParent(crt, false);
+        iconRt = (RectTransform)icon.transform;
+        iconRt.SetParent(crt, false);
         if (icon.TryGetComponent<LayoutElement>(out var ile)) ile.ignoreLayout = true;
-        irt.anchorMin = irt.anchorMax = new Vector2(0.5f, 1f);
-        irt.pivot = new Vector2(0.5f, 1f);
-        irt.sizeDelta = best.rect.size;
-        irt.localScale = new Vector3(0.72f, 0.72f, 1f);
-        irt.anchoredPosition = new Vector2(0f, -headerHeight * 0.04f);
+        iconRt.anchorMin = iconRt.anchorMax = new Vector2(0.5f, 1f);
+        iconRt.pivot = new Vector2(0.5f, 1f);
+        iconRt.sizeDelta = best.rect.size;
+        iconRt.localScale = new Vector3(0.72f, 0.72f, 1f);
+        iconRt.anchoredPosition = new Vector2(0f, -height * 0.04f);
         icon.SetActive(true);
 
         var labelGo = new GameObject("Label", typeof(RectTransform)) { layer = best.gameObject.layer };
@@ -493,9 +523,9 @@ internal static partial class ScoreboardColumns
         lrt.anchorMin = new Vector2(0f, 0f);
         lrt.anchorMax = new Vector2(1f, 0f);
         lrt.pivot = new Vector2(0.5f, 0f);
-        lrt.sizeDelta = new Vector2(0f, headerHeight * 0.38f);
+        lrt.sizeDelta = new Vector2(0f, height * 0.38f);
         lrt.anchoredPosition = Vector2.zero; // measured from here after layout, then placed by AlignHeaderLabel
-        var text = labelGo.AddComponent<TextMeshProUGUI>();
+        text = labelGo.AddComponent<TextMeshProUGUI>();
         text.font = style.font;
         if (style.fontSharedMaterial != null) text.fontSharedMaterial = style.fontSharedMaterial;
         text.color = style.color;
@@ -508,21 +538,19 @@ internal static partial class ScoreboardColumns
         text.textWrappingMode = TextWrappingModes.NoWrap;
         text.overflowMode = TextOverflowModes.Overflow;
         text.raycastTarget = false;
-        text.text = HeaderText;
+        text.text = label;
         labelGo.SetActive(true);
 
-        crt.SetParent(group, false);
+        crt.SetParent(best.parent, false);
         crt.localScale = Vector3.one;
-        crt.SetSiblingIndex(best.GetSiblingIndex() + 1);
         cell.SetActive(true);
-
-        Headers.Add(new Header { Group = group, Original = best, Clone = cell, Row = row, Icon = irt, Label = text, Template = template, Height = headerHeight });
-        Plugin.Log.LogDebug($"Scoreboard: header '{HeaderText}' inserted after '{best.name}' in '{group.name}' " +
-                            $"(icon copy + label styled like {(template != null ? $"'{template.name}'" : "the row label")}).");
+        return cell;
     }
 
+    private static bool IsOurs(string name) => Array.Exists(Columns, c => c.Cell == name || c.Header == name);
+
     /// <summary>
-    /// After a layout pass with the new header cell: the original knockouts header must still be above the row's
+    /// After a layout pass with the new header cells: the original knockouts header must still be above the row's
     /// knockouts cell. If the header group is aligned differently than the rows (e.g. left- instead of right-aligned),
     /// shift its children back via the group's padding, once.
     /// </summary>
@@ -533,7 +561,7 @@ internal static partial class ScoreboardColumns
         {
             if (h.Checked) continue;
             h.Checked = true;
-            if (h.Group == null || h.Original == null || h.Clone == null || h.Row.Source == null || h.Row.Cell == null) continue;
+            if (h.Group == null || h.Original == null || h.Clones[0] == null || h.Row.Source == null || !h.Row.Alive) continue;
             if (!h.Row.Entry.gameObject.activeInHierarchy) { h.Checked = false; continue; }
 
             float Center(RectTransform rt)
@@ -556,29 +584,28 @@ internal static partial class ScoreboardColumns
                 else pad.left += 2 * dx;
                 g.padding = pad;
                 LayoutRebuilder.MarkLayoutForRebuild(h.Group);
-                Plugin.Log.LogInfo($"Scoreboard: header row was {delta:0.#} px off the rows after inserting 'vs You'; " +
+                Plugin.Log.LogInfo($"Scoreboard: header row was {delta:0.#} px off the rows after inserting the columns; " +
                                    $"shifted '{h.Group.name}' by {dx} (alignment {g.childAlignment}).");
             }
             else
             {
-                float off = Center((RectTransform)h.Clone.transform) - Center((RectTransform)h.Row.Cell.transform);
-                Plugin.Log.LogDebug($"Scoreboard header aligned (knockouts header off by {delta:0.#} px, 'vs You' header off by {off:0.#} px).");
+                float off = Center((RectTransform)h.Clones[0].transform) - Center((RectTransform)h.Row.Cells[0].transform);
+                Plugin.Log.LogDebug($"Scoreboard header aligned (knockouts header off by {delta:0.#} px, first added header off by {off:0.#} px).");
             }
-            AlignHeaderLabel(h);
+            for (int i = 0; i < Columns.Length; i++) AlignHeaderLabel(h, h.Labels[i], h.Icons[i]);
         }
     }
 
     /// <summary>
-    /// Lower the "vs You" label towards the baseline of the header's own text ("Ping"), and in any case clear of the
+    /// Lower an added header's label ("Taken", "vs You") towards the baseline of the header's own text ("Ping"), and in any case clear of the
     /// icon above it (at most a quarter of the header height), then apply <see cref="HeaderLabelLowering"/> of that,
     /// measured from <see cref="HeaderLabelRestY"/>. Cosmetic: failures are ignored.
     /// </summary>
-    private static void AlignHeaderLabel(Header h)
+    private static void AlignHeaderLabel(Header h, TMP_Text label, RectTransform icon)
     {
         try
         {
-            var label = h.Label;
-            if (label == null || h.Icon == null) return;
+            if (label == null || icon == null) return;
             float scale = label.rectTransform.lossyScale.y;
             if (Mathf.Abs(scale) < 1e-6f) return;
             label.ForceMeshUpdate();
@@ -594,7 +621,7 @@ internal static partial class ScoreboardColumns
             }
             // Clear of the icon: the text's top at least 2 px (header units) under the icon's bottom.
             var corners = new Vector3[4];
-            h.Icon.GetWorldCorners(corners);
+            icon.GetWorldCorners(corners);
             float iconBottom = corners[0].y;
             float textTop = label.transform.TransformPoint(new Vector3(0f, label.textBounds.max.y, 0f)).y;
             dy = Mathf.Min(dy, iconBottom - 2f * scale - textTop);
@@ -605,11 +632,11 @@ internal static partial class ScoreboardColumns
             float lowered = pos.y + local;
             pos.y = rest + HeaderLabelLowering * (lowered - rest);
             label.rectTransform.anchoredPosition = pos;
-            Plugin.Log.LogDebug($"Scoreboard: 'vs You' label at {pos.y:0.#} px (rest {rest:0.#}, fully lowered {lowered:0.#}).");
+            Plugin.Log.LogDebug($"Scoreboard: '{label.text}' label at {pos.y:0.#} px (rest {rest:0.#}, fully lowered {lowered:0.#}).");
         }
         catch (Exception e)
         {
-            Plugin.Log.LogDebug($"Scoreboard: 'vs You' label alignment skipped: {e.Message}");
+            Plugin.Log.LogDebug($"Scoreboard: header label alignment skipped: {e.Message}");
         }
     }
 
@@ -618,9 +645,22 @@ internal static partial class ScoreboardColumns
 
     // ---------------------------------------------------------------- helpers
 
-    private static void SetCell(TMP_Text text, ulong playerGuid)
+    private static void SetCells(Row row)
     {
-        text.text = Format(playerGuid, out bool big);
+        bool local = row.Guid != 0 && row.Guid == PlayerIdentity.LocalGuid;
+        string? key = null;
+        if (row.Guid != 0 && !local)
+        {
+            DebugKey(row.Guid, ref key);
+            key ??= PlayerIdentity.Resolve(row.Guid).Key;
+        }
+        SetCell(row.Texts[TakenColumn], Taken(Plugin.Tracker.Match, key, local).ToString(), false);
+        SetCell(row.Texts[VsYouColumn], VsYou(key, local, out bool big), big);
+    }
+
+    private static void SetCell(TMP_Text text, string value, bool big)
+    {
+        text.text = value;
         if (text.enableAutoSizing != big)
         {
             text.enableAutoSizing = big;
@@ -628,10 +668,24 @@ internal static partial class ScoreboardColumns
         }
     }
 
-    private static string Format(ulong playerGuid, out bool big)
+    /// <summary>
+    /// How often the player was knocked out in <paramref name="view"/>: by you plus by the others (no self knockouts,
+    /// like the game's knockouts column, which only counts knockouts credited to a player).
+    /// </summary>
+    private static int Taken(StatsView view, string? key, bool local)
+    {
+        if (local) return view.Totals.KnockoutsReceived;
+        if (key == null) return 0;
+        int n = view.Opponents.TryGetValue(key, out var o) ? o.KnockedOutByMe : 0;
+        foreach (var p in view.Pairs)
+            if (p.Victim == key) n += p.Knockouts;
+        return n;
+    }
+
+    private static string VsYou(string? key, bool local, out bool big)
     {
         big = false;
-        if (playerGuid != 0 && playerGuid == PlayerIdentity.LocalGuid)
+        if (local)
         {
 #if DEBUG
             if (DebugTools.Enabled && !AutoScreenshots.Showcase)
@@ -651,15 +705,10 @@ internal static partial class ScoreboardColumns
             _ => tracker.Match,
         };
         int dealt = 0, received = 0;
-        if (playerGuid != 0)
+        if (key != null && view.Opponents.TryGetValue(key, out var o))
         {
-            string? key = null;
-            DebugKey(playerGuid, ref key);
-            if (view.Opponents.TryGetValue(key ?? PlayerIdentity.Resolve(playerGuid).Key, out var o))
-            {
-                dealt = o.KnockedOutByMe;
-                received = o.KnockedMeOut;
-            }
+            dealt = o.KnockedOutByMe;
+            received = o.KnockedMeOut;
         }
         big = dealt >= 100 || received >= 100;
         return Pair(dealt, received);
@@ -691,14 +740,14 @@ internal static partial class ScoreboardColumns
         {
             try
             {
-                if (row.Cell != null) row.Cell.SetActive(false);
+                foreach (var cell in row.Cells) if (cell != null) cell.SetActive(false);
                 Unwiden(row);
             }
             catch (Exception) { /* best effort */ }
         }
         foreach (var h in Headers)
         {
-            try { if (h.Clone != null) h.Clone.SetActive(false); }
+            try { foreach (var clone in h.Clones) if (clone != null) clone.SetActive(false); }
             catch (Exception) { /* best effort */ }
         }
     }
