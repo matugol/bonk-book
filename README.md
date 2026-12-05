@@ -13,7 +13,7 @@ A Super Battle Golf mod that keeps score of who knocked out whom.
 - Both tabs switch between this match, this session and all time.
 - **New scoreboard columns:**
   - <img src="https://raw.githubusercontent.com/matugol/bonk-book/main/assets/taken.png" height="20" alt="dizzy stars icon"> **Knockouts received:** how many times each player got knocked out this match.
-  - **vs You:** how often you knocked out each player, and they you.
+  - <img src="https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/icon-knockout.png" height="20" alt="knockout icon"> **vs You:** how often you knocked out each player, and they you.
 
 ## Install
 
