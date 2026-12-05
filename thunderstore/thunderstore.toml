@@ -13,7 +13,7 @@ namespace = "matugol"
 name = "BonkBook"
 # Placeholder: always overridden with --package-version $(Version) from BonkBook.csproj.
 versionNumber = "0.0.0"
-description = "Tracks knockouts and eliminations: your record against every player, a lobby-wide who-bonked-whom grid, rivals, and a 'vs You' scoreboard column."
+description = "Keeps a record of who's been knocking who out: extra scoreboard columns, your all-time stats against every player, and a lobby-wide KO grid."
 websiteUrl = "https://github.com/matugol/bonk-book"
 containsNsfwContent = false
 
