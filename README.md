@@ -8,11 +8,12 @@ A Super Battle Golf mod that keeps score of who knocked out whom.
 
 ## Features
 
-- **Lobby tab:** a grid of everyone in your lobby, showing who knocked out whom the most. 
+- **Lobby tab:** a grid of everyone in your lobby, showing who knocked out whom the most.
 - **Rivals tab:** your record against everyone you have played with.
+- Both tabs switch between this match, this session and all time.
 - **New scoreboard columns:**
-  - **Knockouts received:** how many times each player got knocked out.
-  - **Knockout matchup:** how often you knocked out each player, and they you.
+  - <img src="https://raw.githubusercontent.com/matugol/bonk-book/main/assets/taken.png" height="20" alt="dizzy stars icon"> **Knockouts received:** how many times each player got knocked out this match.
+  - **vs You:** how often you knocked out each player, and they you.
 
 ## Install
 
@@ -26,11 +27,12 @@ A Super Battle Golf mod that keeps score of who knocked out whom.
 | Setting | Default | |
 |---|---|---|
 | `[General] ToggleKey` | `K` | Any Unity Input System key name (`F8`, `F9`, ...), or `None`. |
+| `[Scoreboard] Enabled` | `true` | The two extra columns on the Tab scoreboard. |
 | `[Storage] SteamCloud` | `true` | Also keep your stats in Steam Cloud. |
 
 ## Your stats
 
-All-time stats are saved in `<game folder>\BepInEx\config\com.matias.sbg.bonkbook.stats.json`. By default, the game syncs these stats to your Steam Cloud.
+All-time stats are saved in `<game folder>\BepInEx\config\com.matias.sbg.bonkbook.stats.json`. Bonk Book also keeps a copy in your Steam Cloud, so your stats follow you to another PC.
 
 **To reset:** close the game and delete the stats file. Keep the `.cfg` file: it tells Bonk Book the stats were reset on purpose, so the cloud copy is replaced instead of restored. The old copy is kept as a `.bak` file next to the stats.
 
