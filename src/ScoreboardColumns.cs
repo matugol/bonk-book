@@ -1,12 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-using KnockoutStats.Ui;
+using BonkBook.Ui;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-namespace KnockoutStats;
+namespace BonkBook;
 
 public enum ScoreboardRange
 {
@@ -37,8 +37,8 @@ public enum ScoreboardRange
 /// </summary>
 internal static partial class ScoreboardColumns
 {
-    private const string CellName = "KnockoutStats_VsYou";
-    private const string HeaderName = "KnockoutStats_VsYouHeader";
+    private const string CellName = "BonkBook_VsYou";
+    private const string HeaderName = "BonkBook_VsYouHeader";
     private const string HeaderText = "vs You";
     /// <summary>"vs You" label's resting height above the header cell's bottom, as a share of the header height (0.6.0).</summary>
     private const float HeaderLabelRestY = 0.02f;
@@ -181,7 +181,7 @@ internal static partial class ScoreboardColumns
         get
         {
             if (_staging != null) return _staging;
-            var go = new GameObject("KnockoutStats.Staging") { hideFlags = HideFlags.HideAndDontSave };
+            var go = new GameObject("BonkBook.Staging") { hideFlags = HideFlags.HideAndDontSave };
             go.SetActive(false);
             UnityEngine.Object.DontDestroyOnLoad(go);
             _staging = go.transform;
@@ -238,7 +238,7 @@ internal static partial class ScoreboardColumns
             if (medalCopy != null)
             {
                 medalCopy.gameObject.SetActive(false);
-                medalCopy.name += " (KnockoutStats hidden)"; // the game never touches the copy; keep it off
+                medalCopy.name += " (Bonk Book hidden)"; // the game never touches the copy; keep it off
             }
         }
 

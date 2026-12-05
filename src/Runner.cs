@@ -4,7 +4,7 @@ using BepInEx.Configuration;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-namespace KnockoutStats;
+namespace BonkBook;
 
 /// <summary>
 /// Drives the per-frame work (toggle key, cursor, game input, identity polling, debounced saving) and the stats menu
@@ -25,7 +25,7 @@ internal sealed class Runner : MonoBehaviour
 
     internal static Runner Create(ConfigEntry<Key> toggleKey, StatsMenu menu)
     {
-        var go = new GameObject("KnockoutStats.Runner") { hideFlags = HideFlags.HideAndDontSave };
+        var go = new GameObject("BonkBook.Runner") { hideFlags = HideFlags.HideAndDontSave };
         DontDestroyOnLoad(go);
         var runner = go.AddComponent<Runner>();
         runner._toggleKey = toggleKey;

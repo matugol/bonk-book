@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace KnockoutStats;
+namespace BonkBook;
 
 /// <summary>Which stats a view shows. Match = the current course (first tee to final results).</summary>
 public enum StatsRange

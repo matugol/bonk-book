@@ -1,9 +1,9 @@
 using System;
 using BepInEx.Configuration;
-using KnockoutStats.Ui;
+using BonkBook.Ui;
 using UnityEngine;
 
-namespace KnockoutStats;
+namespace BonkBook;
 
 /// <summary>
 /// Opens, closes and ticks the stats menu (<see cref="NativeStatsMenu"/>). Any failure of the menu is logged once and

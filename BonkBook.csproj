@@ -5,13 +5,13 @@
     <TargetFramework>netstandard2.1</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
-    <AssemblyName>KnockoutStats</AssemblyName>
-    <RootNamespace>KnockoutStats</RootNamespace>
-    <Version>0.6.6</Version>
+    <AssemblyName>BonkBook</AssemblyName>
+    <RootNamespace>BonkBook</RootNamespace>
+    <Version>0.7.0</Version>
 
     <!-- Consumed by BepInEx.PluginInfoProps to generate the MyPluginInfo class. -->
-    <BepInExPluginGuid>com.matias.sbg.knockoutstats</BepInExPluginGuid>
-    <BepInExPluginName>KnockoutStats</BepInExPluginName>
+    <BepInExPluginGuid>com.matias.sbg.bonkbook</BepInExPluginGuid>
+    <BepInExPluginName>Bonk Book</BepInExPluginName>
     <BepInExPluginVersion>$(Version)</BepInExPluginVersion>
 
     <DebugType>embedded</DebugType>

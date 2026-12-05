@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using Steamworks;
 
-namespace KnockoutStats;
+namespace BonkBook;
 
 /// <summary>
 /// Optional Steam Cloud copy of the real stats file, through the game's own Steam remote storage (Facepunch
@@ -17,7 +17,7 @@ namespace KnockoutStats;
 public sealed class SteamCloud
 {
     /// <summary>gzip-compressed compact JSON.</summary>
-    public const string FileName = "KnockoutStats.json.gz";
+    public const string FileName = "BonkBook.json.gz";
 
     public const long MaxFileBytes = 256 * 1024;
     public const long GameReserveBytes = 256 * 1024;

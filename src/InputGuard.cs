@@ -4,7 +4,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
-namespace KnockoutStats;
+namespace BonkBook;
 
 /// <summary>
 /// Decides whether the window toggle key should be ignored because the user is typing.

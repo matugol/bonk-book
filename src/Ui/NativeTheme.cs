@@ -5,7 +5,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-namespace KnockoutStats.Ui;
+namespace BonkBook.Ui;
 
 /// <summary>
 /// The game's look, harvested at runtime from its own UI so the stats menu matches it.

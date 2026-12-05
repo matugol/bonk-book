@@ -1,8 +1,8 @@
-# KnockoutStats
+# Bonk Book
 
 BepInEx 5 plugin for Super Battle Golf (Unity 6000.3, Mono) that tracks knockouts and eliminations: **yours** per opponent, and **lobby-wide** between any two players. Shown in an in-game menu (**K**) drawn in the game's own style, and as a "vs You" column on the game's Tab scoreboard. All-time stats are saved locally and, optionally, in Steam Cloud.
 
-GUID: `com.matias.sbg.knockoutstats` · Version: 0.6.6
+GUID: `com.matias.sbg.bonkbook` · Version: 0.7.0
 
 ## What is tracked
 
@@ -63,7 +63,7 @@ The mod reads the same kill-feed messages the game shows every player. It is a p
   - Three cards under the control row: **Nemesis** (most KOs on you), **Favourite victim** (most KOs by you), **Closest rivalry** (highest score = balance × volume, balance = min/max of the two KO counts, volume = total / (total + 10): 103–99 ≈ 0.92 beats 7–8 ≈ 0.53, 5–5 = 0.50 and 1–2 ≈ 0.06; ties go to the larger total; needs at least 3 KOs between you and at least one each way). A card is hidden when nothing qualifies.
   - Each card shows its title, then one line with the avatar, the player and, on the right, a big knockout tally *YOU–THEM* (your KOs on them in green, theirs on you in red; both colours adjusted to read on the card). Nemesis shows their number larger, Favourite victim yours, Closest rivalry both the same size. Both numbers and the dash are centred on one line through the middle of the big digits (from the font's glyph metrics, not the baseline), and that line is also the centre of the avatar and of the name's cap height.
   - Large numbers (3-4 digits) shrink to fit everywhere: grid cells (abbreviated from 1,000, see above; text keeps 6 px padding inside each cell and shrinks its font down to 8 pt instead), card tallies, the side panel, the Rivals columns and the scoreboard's "vs You" column (which only auto-sizes for values of 100+, so normal values look exactly as before).
-- **Resetting all-time stats:** there is no button for it. Close the game and delete the stats file (`<game>\BepInEx\config\com.matias.sbg.knockoutstats.stats.json`, see "Files"). With Steam Cloud on, the cloud copy follows: on the next start the old cloud copy is kept as a local backup and replaced by the fresh stats (see "Steam Cloud"). Keep the `.cfg` file: it remembers that this PC has synced, which is what tells a deliberate delete apart from a new PC.
+- **Resetting all-time stats:** there is no button for it. Close the game and delete the stats file (`<game>\BepInEx\config\com.matias.sbg.bonkbook.stats.json`, see "Files"). With Steam Cloud on, the cloud copy follows: on the next start the old cloud copy is kept as a local backup and replaced by the fresh stats (see "Steam Cloud"). Keep the `.cfg` file: it remembers that this PC has synced, which is what tells a deliberate delete apart from a new PC.
 - While the menu is open, the mouse cursor is unlocked and the game is put in the same input state as its own pause menu (no camera, movement or swings; voice chat keeps working). Both are restored when the menu closes, however it closes (K, Esc, X, scene change, match end).
 - Content is rebuilt only when the stats change, you switch tab/range/sort/cells, type in the search box, a match starts/ends, or the lobby's players change (checked once per second while open).
 
@@ -93,14 +93,14 @@ A separate **"vs You"** column right of the knockouts column (before Ping). Each
 
 1. Download **BepInExPack** 5.4.23.x for Super Battle Golf (Thunderstore) and extract it into the game folder, so that `BepInEx\`, `winhttp.dll` and `doorstop_config.ini` sit next to `Super Battle Golf.exe`.
 2. Run the game once so BepInEx creates its folders, then close it.
-3. Copy `KnockoutStats.dll` to `<game>\BepInEx\plugins\KnockoutStats\`.
-4. Launch the game. `<game>\BepInEx\LogOutput.log` should contain `Hooks active: Knockout, SelfKnockout, Elimination, SelfElimination, Scoreboard, CourseStart, CourseEnd, EscPause, EscMenuBack` and `KnockoutStats 0.6.6 loaded. Stats file: <path>. Toggle window with K.`
+3. Create the folder `<game>\BepInEx\plugins\BonkBook\` and copy `BonkBook.dll` into it, so the plugin is `<game>\BepInEx\plugins\BonkBook\BonkBook.dll`.
+4. Launch the game. `<game>\BepInEx\LogOutput.log` should contain `Hooks active: Knockout, SelfKnockout, Elimination, SelfElimination, Scoreboard, CourseStart, CourseEnd, EscPause, EscMenuBack` and `Bonk Book 0.7.0 loaded. Stats file: <path>. Toggle window with K.`
 
 Each recorded event is logged at Debug level (the lines include other players' Steam IDs), e.g. `KO: You -> Bob [steam:7656...]`, `Elim: Alice -> You [...]`, `Lobby KO: Alice -> Bob [steam:... -> steam:...]`. Ignored events (teammates, duplicates, driving range) and ignored toggle-key presses (with the reason, e.g. `text chat open`) are logged at Debug level.
 
 ## Files
 
-- **Config:** `<game>\BepInEx\config\com.matias.sbg.knockoutstats.cfg`
+- **Config:** `<game>\BepInEx\config\com.matias.sbg.bonkbook.cfg`
   - `[General] ToggleKey`: default `K`. A [`UnityEngine.InputSystem.Key`](https://docs.unity3d.com/Packages/com.unity.inputsystem@1.7/api/UnityEngine.InputSystem.Key.html) name (`K`, `F8`, `F9`, ...), or `None` to disable. The game uses the new Input System, so BepInEx's `KeyboardShortcut` (legacy input) is not used.
   - `[Window] GridShading`: default `true`. Heatmap shading of the Lobby grid (also switchable in the menu).
   - `[Scoreboard] Enabled`: default `true`. Adds the "vs You" column to the Tab scoreboard. Read at startup.
@@ -110,17 +110,17 @@ Each recorded event is logged at Debug level (the lines include other players' S
   - `[Debug] EnableDebugKeys`, `AutoScreenshots`, `AutoScreenshotsQuit`: only registered by the Debug build, see "Debug build".
   - While the menu is open the mouse cursor is always unlocked and the game is in its pause-menu input mode (`InputMode.Paused`), so the camera doesn't move and clicks don't reach the game; both are released when the menu closes (the input mode not if the game's own pause menu is open).
   - Entries of older versions (`[General] ToggleKeyMigrated`, `FreeCursorWhileOpen`, `BlockGameInputWhileOpen`, `[Window] X`, `Y`, `Style`, `Scale`, `[Scoreboard] RangeMigrated`) are no longer used; BepInEx keeps them in the file, you can delete them.
-- **Stats:** `<game>\BepInEx\config\com.matias.sbg.knockoutstats.stats.json` (all-time only)
+- **Stats:** `<game>\BepInEx\config\com.matias.sbg.bonkbook.stats.json` (all-time only)
   - JSON with `SchemaVersion` (3), `Totals` (incl. `HolesPlayed` and `MatchesFinished`), `Opponents` (your stats per opponent incl. `HolesTogether` / `MatchesTogether`, keyed by `steam:<SteamID64>`, `eos:<EOS product user id>` or `name:<display name>`), `Pairs` (lobby-wide: `Attacker`, `Victim` keys, `Knockouts`, `Eliminations`; events involving you are not in here, they are in `Opponents`), `Names` (last known name per key used in `Pairs`), `SteamIdByPuid` (aliases used to merge entries, applied to `Opponents` and `Pairs`) and, only on a copy restored from a trimmed Steam Cloud copy, `"Trimmed": true`.
   - Files from older schemas load as they are (every later field is additive and starts empty). Before 0.6.0 the holes counter was saved as `MatchesPlayed`; such a file still loads, that one count starts again at 0 (and it is not read as matches played, which is why that counter is called `MatchesFinished`).
   - Saved at most every 5 s while something changed, at the end of each hole, and when the game quits. The save writes a temporary file and then replaces the old one.
   - If the file is corrupt or in an unknown format, it is moved to a backup (see below) and a fresh one is started (a warning is logged).
   - `LastSavedUtc` is the save timestamp used to pick the newer of the local and cloud copies.
-- **Backups:** before anything other than a normal save overwrites the stats file (the Steam Cloud copy wins, an unreadable file), it is copied (an unreadable file is moved) to `<stats file>.<yyyyMMdd-HHmmss>.bak`, e.g. `com.matias.sbg.knockoutstats.stats.json.20261204-182233.bak`. The newest 5 are kept; older ones of this pattern are deleted (other `.bak` files, e.g. from older versions, are left alone). When the local stats replace the cloud copy after a reset or because the cloud copy was trimmed (see "Steam Cloud"), the old cloud copy is written to a backup with the same naming. Each backup is logged at Info level: `Backed up ... : <path>`. With the Debug build's debug keys on, the same happens for the debug stats file.
+- **Backups:** before anything other than a normal save overwrites the stats file (the Steam Cloud copy wins, an unreadable file), it is copied (an unreadable file is moved) to `<stats file>.<yyyyMMdd-HHmmss>.bak`, e.g. `com.matias.sbg.bonkbook.stats.json.20261204-182233.bak`. The newest 5 are kept; older ones of this pattern are deleted (other `.bak` files, e.g. from older versions, are left alone). When the local stats replace the cloud copy after a reset or because the cloud copy was trimmed (see "Steam Cloud"), the old cloud copy is written to a backup with the same naming. Each backup is logged at Info level: `Backed up ... : <path>`. With the Debug build's debug keys on, the same happens for the debug stats file.
 
 ### Steam Cloud
 
-With `[Storage] SteamCloud = true` (default) the stats are also stored through the game's Steam Cloud storage as `KnockoutStats.json.gz` (gzip-compressed compact JSON; the local file stays pretty-printed), next to the game's own cloud files (`Steam\userdata\<your id>\4069520\remote\`). No other cloud file is ever read or written.
+With `[Storage] SteamCloud = true` (default) the stats are also stored through the game's Steam Cloud storage as `BonkBook.json.gz` (gzip-compressed compact JSON; the local file stays pretty-printed), next to the game's own cloud files (`Steam\userdata\<your id>\4069520\remote\`). No other cloud file is ever read or written.
 
 - **Startup:** the log shows `Steam Cloud: enabled (waiting for Steam ...)` or `Steam Cloud: disabled (<reason>)`. The game starts Steam itself; once Steam is up, `Steam Cloud: available (quota: N KB free of M KB)` or `Steam Cloud: unavailable (<reason>)` (Steam not running, Steam Cloud off for your account or for the game, ...).
 - **Sync once on start:** the local file (as it was loaded) and the cloud copy are compared by `LastSavedUtc`. The newer one wins:
@@ -129,12 +129,12 @@ With `[Storage] SteamCloud = true` (default) the stats are also stored through t
   - Local newer, or no cloud copy yet: the local stats are uploaded.
   - Neither exists: a fresh start; the first save creates both.
   - **No local file, but this PC has synced before** (`[Storage] CloudSyncedHere = true`): you deleted the stats file to reset them. The cloud copy is saved as a local backup and replaced by the fresh stats. On a PC that never synced (a new PC, or the `.cfg` was deleted too) the cloud copy is restored instead.
-  - A cloud copy written by a newer KnockoutStats (higher schema) is left untouched and the cloud is not used in that launch.
+  - A cloud copy written by a newer Bonk Book (higher schema) is left untouched and the cloud is not used in that launch.
 - **Saving:** every regular save (at most every 5 s while something changed) also writes the cloud copy, at most once per 5 s; a write held back by that limit is done on quit. Nothing is written to the cloud before the start-up sync.
 - **Size guard:** the game's whole cloud quota is 1 MB, shared with its own saves. Our file is never larger than 256 KB, and is never written if that would leave less than 256 KB free for the game. If the stats don't fit, a **trimmed cloud copy** (`"Trimmed": true`) is synced (logged once): lobby pairs between other players go first (smallest, then oldest), then the opponents with the fewest interactions. Totals and aliases are always kept, and the local file stays complete. If not even that fits, nothing is written (logged once).
 - **Failures** (Steam not initialised, cloud disabled, low quota, failed write) are logged once; the stats keep being saved locally. Nothing blocks the game. A cloud copy that exists but cannot be read is left untouched and the cloud is not used in that launch.
 - **The Debug build with the debug keys on never touches the cloud** (the debug stats file stays local).
-- **To check it:** after the first save of each launch the log shows `Steam Cloud: saved 'KnockoutStats.json.gz': <n> bytes compressed (<m> bytes of JSON)`, and `KnockoutStats.json.gz` appears in `Steam\userdata\<your id>\4069520\remote\` (Steam uploads it when the game closes, like the game's own saves).
+- **To check it:** after the first save of each launch the log shows `Steam Cloud: saved 'BonkBook.json.gz': <n> bytes compressed (<m> bytes of JSON)`, and `BonkBook.json.gz` appears in `Steam\userdata\<your id>\4069520\remote\` (Steam uploads it when the game closes, like the game's own saves).
 
 ## Debug build
 
@@ -144,9 +144,9 @@ The release DLL contains no debug code. For checking the bookkeeping and the men
 dotnet build -c Debug
 ```
 
-Output: `bin\Debug\netstandard2.1\KnockoutStats.dll` (install it instead of the release DLL). All debug-only code lives in `src/DebugTools.cs` (inside `#if DEBUG`).
+Output: `bin\Debug\netstandard2.1\BonkBook.dll` (install it instead of the release DLL). All debug-only code lives in `src/DebugTools.cs` (inside `#if DEBUG`).
 
-1. The Debug build adds `[Debug] EnableDebugKeys` (default `false`) to the config. Set it to `true` and start the game. The log shows `DEBUG KEYS ON: using <...>\com.matias.sbg.knockoutstats.stats.debug.json`; the menu footer shows `[DEBUG MODE]`, and your own scoreboard row shows a sample `3 / 1` in the "vs You" column.
+1. The Debug build adds `[Debug] EnableDebugKeys` (default `false`) to the config. Set it to `true` and start the game. The log shows `DEBUG KEYS ON: using <...>\com.matias.sbg.bonkbook.stats.debug.json`; the menu footer shows `[DEBUG MODE]`, and your own scoreboard row shows a sample `3 / 1` in the "vs You" column.
 2. Hold **Ctrl** and press:
 
 | Keys | Injected event |
@@ -159,7 +159,7 @@ Output: `bin\Debug\netstandard2.1\KnockoutStats.dll` (install it instead of the 
 | Ctrl+Alt+F7 | 16-player sample lobby: 15 fakes (DebugAlice ... DebugOtto, one with a very long name) + you, a mix of small (0-9) and large (100-9999) KOs/elims, four hot pairs, thousands of holes, and holes / matches together for each. |
 | Ctrl+Shift+F7 | Sample lobby with 5 fake players (6 with you) and big numbers (roughly 100-9999 per cell, thousands of holes, 1234 self KOs / 567 self elims), plus Rivals-only opponents DebugCloseCall 103–99, DebugPunchingBag 2468–12, DebugBully 37–1890, DebugMarathon 9876–9512. Your own scoreboard row previews `1234 / 567` in the "vs You" column. Ctrl+F7 switches back to small numbers (the big values already added to Session / All time stay). |
 | Ctrl+F7 | Typical sample lobby, cycling **3 → 6 → 8 players** (incl. you) on each press (the size is logged): DebugAlice, DebugBob, ... count as "in the lobby" for the Lobby grid, and a random set of KOs (mostly 0-15 per pair, one or two hot rivalries) and some eliminations is added to Session and All time and replaces This match. "This match" becomes selectable until a real course starts/ends. Press again for new match data. |
-| Ctrl+F6 | Screenshot of the game's own frame (game UI and this menu included) to `<game>\BepInEx\KnockoutStats-screens\ss-<yyyyMMdd-HHmmss-fff>.png` (path logged). |
+| Ctrl+F6 | Screenshot of the game's own frame (game UI and this menu included) to `<game>\BepInEx\BonkBook-screens\ss-<yyyyMMdd-HHmmss-fff>.png` (path logged). |
 
 - Fake opponents are keyed `debug:<name>`. They are never really in your lobby: after Ctrl+F7 the sample players are listed in the Lobby grid; without it, every `debug:` player found in the selected range is listed (and "You" even outside a lobby).
 - Injected events (Ctrl+F8-F12) also count for This match while a match (or the Ctrl+F7 sample match) is active.
@@ -182,7 +182,7 @@ For checking the menu while someone else uses the PC: the Debug build captures t
   4. For each sample (3, 6, 8 and 16 players, then the big-numbers sample with 6 players), it fills the sample (as Ctrl+F7 / Ctrl+Alt+F7 / Ctrl+Shift+F7 would). Then it captures the Lobby tab (cells *Both*, shading on) and the Rivals tab, both on *This match*, which is exactly the sample.
   5. For the 6-player sample it also captures the Lobby tab in *KOs* mode and with shading off.
   6. If it runs in a lobby, it then shows the game's Tab scoreboard (`Scoreboard.Show()`), captures it and hides it again. At the main menu there is no scoreboard, so this step is skipped.
-- Files go to `<game>\BepInEx\KnockoutStats-screens\auto-<yyyyMMdd-HHmmss>\`:
+- Files go to `<game>\BepInEx\BonkBook-screens\auto-<yyyyMMdd-HHmmss>\`:
   - `lobby-3-both.png`, `lobby-6-both.png`, `lobby-6-kos.png`, `lobby-6-both-noshading.png`, `lobby-8-both.png`, `lobby-16-both.png`, `lobby-big-both.png`, `lobby-big-hover.png` (a simulated mouse hover over an abbreviated player cell, so the exact-value tooltip shows)
   - `rivals-3.png`, `rivals-6.png`, `rivals-8.png`, `rivals-16.png`, `rivals-big.png`
   - `scoreboard.png` (only in a lobby)
@@ -218,7 +218,7 @@ Requires the .NET SDK (8.x works) and the game installed (game DLLs are referenc
 dotnet build -c Release
 ```
 
-Output: `bin\Release\netstandard2.1\KnockoutStats.dll`. For the Debug build (debug hotkeys), see "Debug build".
+Output: `bin\Release\netstandard2.1\BonkBook.dll`. For the Debug build (debug hotkeys), see "Debug build".
 
 If the game is not in the default Steam library, pass its folder:
 

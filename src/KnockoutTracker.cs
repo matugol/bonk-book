@@ -11,7 +11,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 
-namespace KnockoutStats;
+namespace BonkBook;
 
 /// <summary>Personal totals (local player only).</summary>
 public class StatTotals
@@ -907,7 +907,7 @@ public partial class KnockoutTracker
             {
                 if (tooNew)
                 {
-                    _cloud.Disable($"the cloud copy was written by a newer KnockoutStats ({error}); leaving it untouched");
+                    _cloud.Disable($"the cloud copy was written by a newer Bonk Book ({error}); leaving it untouched");
                     return;
                 }
                 Plugin.Log.LogWarning($"Steam Cloud: the cloud copy is unusable ({error}); it will be replaced by the local stats.");

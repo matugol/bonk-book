@@ -2,7 +2,7 @@ using System;
 using System.Reflection;
 using HarmonyLib;
 
-namespace KnockoutStats.Patches;
+namespace BonkBook.Patches;
 
 /// <summary>
 /// Postfix on <c>ScoreboardEntry.PopulateWith(CourseManager.PlayerState playerState, int ranking, ...)</c>, which

@@ -5,7 +5,7 @@ using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
 
-namespace KnockoutStats.Ui;
+namespace BonkBook.Ui;
 
 /// <summary>Font + colour + size of one kind of text.</summary>
 internal struct TextStyle

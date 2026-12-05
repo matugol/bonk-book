@@ -5,10 +5,10 @@ using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
-using KnockoutStats.Patches;
+using BonkBook.Patches;
 using UnityEngine.InputSystem;
 
-namespace KnockoutStats;
+namespace BonkBook;
 
 [BepInPlugin(MyPluginInfo.PLUGIN_GUID, MyPluginInfo.PLUGIN_NAME, MyPluginInfo.PLUGIN_VERSION)]
 public class Plugin : BaseUnityPlugin
@@ -50,7 +50,7 @@ public class Plugin : BaseUnityPlugin
         var gridShading = Config.Bind("Window", "GridShading", true,
             "Lobby grid: shade cells by value (heatmap). Also switchable in the menu.");
         var steamCloud = Config.Bind("Storage", "SteamCloud", true,
-            "Also keep the stats in Steam Cloud (gzip-compressed as KnockoutStats.json.gz, at most 256 KB and always leaving 256 KB free for the game's own saves; next to the game's own cloud saves), so they follow " +
+            "Also keep the stats in Steam Cloud (gzip-compressed as BonkBook.json.gz, at most 256 KB and always leaving 256 KB free for the game's own saves; next to the game's own cloud saves), so they follow " +
             "you to other PCs. On start the newer of the local and cloud copies is used.");
         var cloudSyncedHere = Config.Bind("Storage", "CloudSyncedHere", false,
             "Internal, set automatically: this PC has synced its stats with Steam Cloud. While true, a missing stats file " +
@@ -159,6 +159,6 @@ public class Plugin : BaseUnityPlugin
     {
         // Everything (Update, saving, hooks) is owned by the Runner, so losing this object is harmless.
         Tracker?.SaveIfDirty();
-        Log?.LogDebug("BepInEx plugin component destroyed; the KnockoutStats runner keeps running.");
+        Log?.LogDebug("BepInEx plugin component destroyed; the Bonk Book runner keeps running.");
     }
 }

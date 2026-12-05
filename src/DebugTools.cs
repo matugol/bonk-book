@@ -14,14 +14,14 @@ using System.Text;
 using BepInEx;
 using BepInEx.Configuration;
 using HarmonyLib;
-using KnockoutStats.Ui;
+using BonkBook.Ui;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-namespace KnockoutStats;
+namespace BonkBook;
 
 internal static class DebugTools
 {
@@ -57,12 +57,12 @@ internal static class DebugTools
             "Ctrl+F7 = fill a typical sample lobby (3, 6, 8 players incl. you in turn, mostly 0-15 KOs per pair; again = next size, new match data), " +
             "Ctrl+Shift+F7 = the same with big numbers (100-9999) plus big Rivals-only opponents (a close 103-99, lopsided ones), " +
             "Ctrl+Alt+F7 = a 16-player sample lobby (15 fakes + you) with mixed small/large numbers, " +
-            "Ctrl+F6 = save a screenshot to BepInEx/KnockoutStats-screens. Also logs the scoreboard row/label hierarchy once.");
+            "Ctrl+F6 = save a screenshot to BepInEx/BonkBook-screens. Also logs the scoreboard row/label hierarchy once.");
         var auto = config.Bind("Debug", "AutoScreenshots", false,
             "Debug build only. After startup, once the main menu (or a lobby) is up, captures the stats menu with no " +
             "input at all: sample lobbies of 3, 6, 8 and 16 players and the big-numbers sample, each on the Lobby tab " +
             "(Both; for 6 players also KOs and Shading off) and the Rivals tab, plus the Tab scoreboard if in a lobby, to " +
-            "BepInEx/KnockoutStats-screens/auto-<timestamp>/ (done.txt when finished). Keeps the game rendering while " +
+            "BepInEx/BonkBook-screens/auto-<timestamp>/ (done.txt when finished). Keeps the game rendering while " +
             "unfocused or covered (Application.runInBackground); don't minimise it. Turns on debug mode like " +
             "EnableDebugKeys (debug stats file, hotkeys).");
         var autoQuit = config.Bind("Debug", "AutoScreenshotsQuit", false,
@@ -118,7 +118,7 @@ internal static class DebugTools
     {
         try
         {
-            var dir = Path.Combine(Paths.BepInExRootPath, "KnockoutStats-screens");
+            var dir = Path.Combine(Paths.BepInExRootPath, "BonkBook-screens");
             Directory.CreateDirectory(dir);
             var path = Path.Combine(dir, $"ss-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png");
             ScreenCapture.CaptureScreenshot(path);
@@ -623,7 +623,7 @@ internal sealed class AutoScreenshots : MonoBehaviour
             SnapshotDisplay();
             _forceWindowed = true;
             PatchGraphicsApply();
-            var go = new GameObject("KnockoutStats.AutoScreenshots") { hideFlags = HideFlags.HideAndDontSave };
+            var go = new GameObject("BonkBook.AutoScreenshots") { hideFlags = HideFlags.HideAndDontSave };
             DontDestroyOnLoad(go);
             go.AddComponent<AutoScreenshots>();
             Plugin.Log.LogWarning($"[DEBUG] AUTO SCREENSHOTS ON: keeping the game in a {WindowW}x{WindowH} window behind other windows; " +
@@ -1120,7 +1120,7 @@ internal sealed class AutoScreenshots : MonoBehaviour
     {
         try
         {
-            _dir = Path.Combine(Paths.BepInExRootPath, "KnockoutStats-screens", $"auto-{DateTime.Now:yyyyMMdd-HHmmss}");
+            _dir = Path.Combine(Paths.BepInExRootPath, "BonkBook-screens", $"auto-{DateTime.Now:yyyyMMdd-HHmmss}");
             Directory.CreateDirectory(_dir);
             Plugin.Log.LogInfo($"[DEBUG] Auto screenshots to {_dir}");
             return true;
@@ -1141,7 +1141,7 @@ internal sealed class AutoScreenshots : MonoBehaviour
             if (!_finished && _failure.Length == 0) _failure = "stopped early (see the log)";
             var text = new StringBuilder();
             text.AppendLine($"{status}: {_saved} captures, {_failed} failed{(_failure.Length > 0 ? " - " + _failure : "")}");
-            text.AppendLine($"KnockoutStats {MyPluginInfo.PLUGIN_VERSION} (Debug), {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+            text.AppendLine($"{MyPluginInfo.PLUGIN_NAME} {MyPluginInfo.PLUGIN_VERSION} (Debug), {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
             text.Append(_report);
             File.WriteAllText(Path.Combine(_dir, "done.txt"), text.ToString(), new UTF8Encoding(false));
             Plugin.Log.LogInfo($"[DEBUG] Auto screenshots {status}: {_saved} captures, {_failed} failed{(_failure.Length > 0 ? " - " + _failure : "")}. {_dir}");

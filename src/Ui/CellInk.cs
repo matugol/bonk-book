@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace KnockoutStats.Ui;
+namespace BonkBook.Ui;
 
 /// <summary>
 /// Text colours for grid cells, picked from the cell's actual background by WCAG contrast: dark text on light

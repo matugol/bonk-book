@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 
-namespace KnockoutStats.Patches;
+namespace BonkBook.Patches;
 
 /// <summary>
 /// Postfixes on the Mirror-generated ClientRpc bodies of <c>InfoFeed</c>. The server sends each counted

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using Epic.OnlineServices;
 
-namespace KnockoutStats;
+namespace BonkBook;
 
 /// <summary>A resolved, persistable identity for a player seen in a match.</summary>
 public readonly struct ResolvedPlayer

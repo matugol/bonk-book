@@ -11,7 +11,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
-namespace KnockoutStats.Ui;
+namespace BonkBook.Ui;
 
 /// <summary>
 /// The stats menu as a uGUI screen in the game's own style (see <see cref="NativeTheme"/> for where the look comes
@@ -329,7 +329,7 @@ internal sealed class NativeStatsMenu
             foreach (var es in UnityEngine.Object.FindObjectsByType<EventSystem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
                 if (es != null && es.isActiveAndEnabled) return;
 
-            _ownEventSystem = new GameObject("KnockoutStats.EventSystem");
+            _ownEventSystem = new GameObject("BonkBook.EventSystem");
             _ownEventSystem.transform.SetParent(_host, false);
             _ownEventSystem.AddComponent<EventSystem>();
             var module = _ownEventSystem.AddComponent<InputSystemUIInputModule>();
@@ -477,7 +477,7 @@ internal sealed class NativeStatsMenu
         _hoverR = _hoverC = -1;
         _leftAvatar = null;
 
-        _root = new GameObject("KnockoutStats.Menu") { layer = UiKit.UiLayer };
+        _root = new GameObject("BonkBook.Menu") { layer = UiKit.UiLayer };
         _root.SetActive(false);
         _root.transform.SetParent(_host, false);
         var canvas = _root.AddComponent<Canvas>();
@@ -1244,7 +1244,7 @@ internal sealed class NativeStatsMenu
 
     private void UpdateFooter()
     {
-        _footer.text = $"Knockout Stats {MyPluginInfo.PLUGIN_VERSION}   -   {Plugin.ToggleKeyName} or Esc to close";
+        _footer.text = $"{MyPluginInfo.PLUGIN_NAME} {MyPluginInfo.PLUGIN_VERSION}   -   {Plugin.ToggleKeyName} or Esc to close";
 #if DEBUG
         _footer.text += DebugTools.FooterTag(_theme.Received);
 #endif

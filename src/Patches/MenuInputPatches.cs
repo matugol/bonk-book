@@ -2,7 +2,7 @@ using System;
 using System.Reflection;
 using HarmonyLib;
 
-namespace KnockoutStats.Patches;
+namespace BonkBook.Patches;
 
 /// <summary>
 /// Esc while the stats menu is open closes only the stats menu.

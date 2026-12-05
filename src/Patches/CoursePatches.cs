@@ -2,7 +2,7 @@ using System;
 using System.Reflection;
 using HarmonyLib;
 
-namespace KnockoutStats.Patches;
+namespace BonkBook.Patches;
 
 /// <summary>
 /// Course ("match") start/end for the "This match" range. The server's CourseManager.StartCourseInternal /
