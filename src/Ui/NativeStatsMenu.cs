@@ -914,13 +914,14 @@ internal sealed class NativeStatsMenu
         float cardW = (RightW - 72f - 2f * CardGap) / 3f;
         for (int i = 0; i < 3; i++)
         {
-            var cardColor = t.RowColors.Length > 1 ? t.RowColors[1] : t.PillBg.Color;
-            var bg = UiKit.Image(root, "Card " + titles[i], new SpriteStyle(UiKit.RoundedSprite, cardColor));
+            // A box in a light tint of the card's colour, with a 2 px border of the same colour a bit stronger.
+            var cardColor = Color.Lerp(t.Panel.Color, colors[i], 0.12f);
+            var bg = UiKit.Image(root, "Card " + titles[i], new SpriteStyle(UiKit.RoundedSprite, Color.Lerp(t.Panel.Color, colors[i], 0.45f)));
             bg.rectTransform.At(36f + i * (cardW + CardGap), CardY, cardW, CardH);
-            var stripe = UiKit.Image(bg.transform, "Accent", new SpriteStyle(UiKit.RoundedSprite, colors[i]));
-            stripe.rectTransform.At(0f, 0f, 8f, CardH);
-            var title = UiKit.Text(bg.transform, "Title", titles[i], t.Pill.With(color: colors[i], size: 22f, style: FontStyles.Bold), TextAlignmentOptions.Left, 12f);
-            title.rectTransform.At(22f, 5f, cardW - 36f, 28f);
+            UiKit.Image(bg.transform, "Fill", new SpriteStyle(UiKit.RoundedSprite, cardColor)).rectTransform.Fill(2f, 2f, 2f, 2f);
+            var titleColor = CellInk.Readable(colors[i], cardColor, 3f);
+            var title = UiKit.Text(bg.transform, "Title", titles[i], t.Pill.With(color: titleColor, size: 22f, style: FontStyles.Bold), TextAlignmentOptions.Left, 12f);
+            title.rectTransform.At(18f, 6f, cardW - 36f, 28f);
             // One line under the title, all centred on the same y (lineMid): the avatar (its box), the name (its
             // cap height) and on the right the big "YOU-THEM" knockout tally (the digits' own glyph box: TMP
             // "Midline" = geometry alignment; the smaller number and the dash are raised onto the same centre in
@@ -928,7 +929,7 @@ internal sealed class NativeStatsMenu
             float lineMid = CardRowY + CardRowH / 2f;
             var avatarSlot = UiKit.Rect("Avatar slot", bg.transform).At(16f, CardRowY, 54f, CardRowH);
             var tally = UiKit.Text(bg.transform, "Tally", "", t.Big.With(size: 58f, style: FontStyles.Bold), TextAlignmentOptions.MidlineRight, 16f);
-            // 28 px from the card's right edge (plus the 20 px gap to the next card's accent bar); the rect leaves
+            // 28 px from the card's right edge (the cards are 20 px apart); the rect leaves
             // ~8 px above/below the digits inside the card.
             tally.rectTransform.At(cardW - CardTallyRight - CardTallyW, lineMid - 32f, CardTallyW, 64f);
             float textW = cardW - 80f - CardTallyW - CardTallyRight - 14f;
