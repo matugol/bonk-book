@@ -979,6 +979,7 @@ internal sealed class AutoScreenshots : MonoBehaviour
         bool hadBackground = Application.runInBackground;
         var shadingEntry = StatsMenu.Instance?.DebugGridShading;
         bool hadShading = shadingEntry?.Value ?? true;
+        var hadCells = StatsModel.Cells;
 
         // The steps; an error ends them but never skips the restore below.
         var run = Run();
@@ -1003,7 +1004,7 @@ internal sealed class AutoScreenshots : MonoBehaviour
         Step("restore menu", () =>
         {
             if (shadingEntry != null && shadingEntry.Value != hadShading) shadingEntry.Value = hadShading;
-            StatsModel.Cells = CellMode.Both;
+            StatsModel.Cells = hadCells;
             StatsModel.Tab = StatsModel.TabLobby;
             StatsMenu.Instance?.Close();
             if (Showcase) ShowHud(true);
@@ -1113,7 +1114,7 @@ internal sealed class AutoScreenshots : MonoBehaviour
         }
 
         // Back to the defaults, then the game's own Tab scoreboard (only exists in a lobby).
-        Apply(StatsModel.TabLobby, CellMode.Both, StatsMenu.Instance?.DebugGridShading?.Value ?? true);
+        Apply(StatsModel.TabLobby, CellMode.Knockouts, StatsMenu.Instance?.DebugGridShading?.Value ?? true);
         Step("close menu", () => StatsMenu.Instance?.Close());
         yield return new WaitForSecondsRealtime(0.5f);
         if (ScoreboardInScene())

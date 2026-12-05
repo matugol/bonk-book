@@ -55,6 +55,8 @@ public class Plugin : BaseUnityPlugin
             "The 'Taken' column always shows this match, like the game's own knockouts column.");
         var gridShading = Config.Bind("Window", "GridShading", true,
             "Lobby grid: shade cells by value (heatmap). Also switchable in the menu.");
+        var cellMode = Config.Bind("Window", "CellMode", CellMode.Knockouts,
+            "Lobby grid: what each cell shows: Knockouts, Eliminations or Both (KOs / Elims). Also switchable in the menu.");
         var steamCloud = Config.Bind("Storage", "SteamCloud", true,
             "Also keep the stats in Steam Cloud (gzip-compressed as BonkBook.json.gz, at most 256 KB and always leaving 256 KB free for the game's own saves; next to the game's own cloud saves), so they follow " +
             "you to other PCs. On start the newer of the local and cloud copies is used.");
@@ -96,7 +98,8 @@ public class Plugin : BaseUnityPlugin
             Log.LogWarning($"Could not hook CourseManager.MatchStateChanged; holes played will not be counted: {e.Message}");
         }
 
-        Runner.Create(_toggleKey, gridShading);
+        StatsModel.Cells = cellMode.Value;
+        Runner.Create(_toggleKey, gridShading, cellMode);
 
         Log.LogInfo($"{MyPluginInfo.PLUGIN_NAME} {MyPluginInfo.PLUGIN_VERSION} loaded. Stats file: {statsPath}. " +
                     $"Toggle window with {ToggleKeyName}.");

@@ -19,8 +19,8 @@ public enum CellMode
 }
 
 /// <summary>
-/// Menu state (one choice per game launch, not persisted), plus the data shaping the menu uses: range selection, lobby
-/// grid cells, the rivals list and its callouts. Pure data, no UI.
+/// Menu state (one choice per game launch, not persisted, except the cell mode: [Window] CellMode), plus the data
+/// shaping the menu uses: range selection, lobby grid cells, the rivals list and its callouts. Pure data, no UI.
 /// </summary>
 internal static partial class StatsModel
 {
@@ -32,13 +32,13 @@ internal static partial class StatsModel
     // Range pick per tab (index = TabLobby / TabRivals).
     private static readonly StatsRange[] Picked = { StatsRange.Session, StatsRange.AllTime };
     private static readonly bool[] UserPicked = new bool[2];
-    public static CellMode Cells = CellMode.Both;
+    public static CellMode Cells = CellMode.Knockouts; // set from [Window] CellMode at startup
     public static int RivalSort = -1;        // -1 total interactions, 0 name, 1..7 the number columns
     public static bool RivalDesc = true;
     public static string Search = "";
 
     public static readonly string[] RangeNames = { "This match", "This session", "All time" };
-    public static readonly string[] CellModeNames = { "KOs", "Elims", "Both" };
+    public static readonly string[] CellModeNames = { "KOs", "Elims", "KOs / Elims" };
     public static readonly string[] RivalColumns = { "Player", "You KO'd", "KO'd you", "Net", "You elim'd", "Elim'd you", "Holes", "Matches" };
 
     public static bool InMatch => Plugin.Tracker.InMatch;

@@ -15,14 +15,16 @@ internal sealed class StatsMenu
 
     private readonly Transform _host;
     private readonly ConfigEntry<bool> _gridShading;
+    private readonly ConfigEntry<CellMode> _cellMode;
     private NativeStatsMenu? _native;
     private bool _broken;
     private int _escapeFrame = -1;
 
-    public StatsMenu(Transform host, ConfigEntry<bool> gridShading)
+    public StatsMenu(Transform host, ConfigEntry<bool> gridShading, ConfigEntry<CellMode> cellMode)
     {
         _host = host;
         _gridShading = gridShading;
+        _cellMode = cellMode;
         Instance = this;
     }
 
@@ -46,7 +48,7 @@ internal sealed class StatsMenu
         try
         {
             StatsModel.OnOpen();
-            _native ??= new NativeStatsMenu(_host, _gridShading);
+            _native ??= new NativeStatsMenu(_host, _gridShading, _cellMode);
             _native.Open(); // does nothing (logged) while the game's UI font is not loaded yet; the next press retries
         }
         catch (Exception e)

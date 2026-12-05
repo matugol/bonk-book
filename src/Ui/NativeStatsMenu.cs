@@ -61,7 +61,8 @@ internal sealed class NativeStatsMenu
     private const float RivalsY = RivalsHeaderY + RivalsHeaderH;
 
     // lobby grid: sized to the lobby (2-16 players), top-aligned under the control row and centred horizontally
-    private const float CellModeW = 110f, ShadingW = 200f;
+    private const float ShadingW = 200f;
+    private static readonly float[] CellModeW = { 110f, 110f, 170f }; // KOs | Elims | KOs / Elims
     private const float MatrixNameW = 300f;
     private const float MatrixHeaderY = ControlsY + ControlH + 12f, MatrixHeaderH = 78f; // same margin as the Rivals cards
     private const float MatrixY = MatrixHeaderY + MatrixHeaderH;
@@ -92,6 +93,7 @@ internal sealed class NativeStatsMenu
 
     private readonly Transform _host;
     private readonly ConfigEntry<bool> _gridShading;
+    private readonly ConfigEntry<CellMode> _cellMode;
 
     private NativeTheme _theme = null!;
     private int _builtScore = -1;
@@ -188,10 +190,11 @@ internal sealed class NativeStatsMenu
     private readonly Dictionary<string, Sprite?> _iconByKey = new();
     private bool _lobbyBroken;
 
-    public NativeStatsMenu(Transform host, ConfigEntry<bool> gridShading)
+    public NativeStatsMenu(Transform host, ConfigEntry<bool> gridShading, ConfigEntry<CellMode> cellMode)
     {
         _host = host;
         _gridShading = gridShading;
+        _cellMode = cellMode;
     }
 
     public bool Visible => _visible;
@@ -999,19 +1002,19 @@ internal sealed class NativeStatsMenu
         var body = UiKit.Rect("Body", root).Fill();
         _lobbyBody = body.gameObject;
 
-        // Control row, left: cell content (KOs | Elims | Both), then the shading toggle. Hidden with the body when not
+        // Control row, left: cell content (KOs | Elims | KOs / Elims), then the shading toggle. Hidden with the body when not
         // in a lobby; the lobby rebuild only restyles them.
         float x = ControlsX;
         for (int i = 0; i < StatsModel.CellModeNames.Length; i++)
         {
             var mode = (CellMode)i;
-            var b = SmallButton(body, StatsModel.CellModeNames[i], x, ControlsY, CellModeW, ControlH, () =>
+            var b = SmallButton(body, StatsModel.CellModeNames[i], x, ControlsY, CellModeW[i], ControlH, () =>
             {
-                StatsModel.Cells = mode;
+                StatsModel.Cells = _cellMode.Value = mode;
                 _dirty = true;
             });
             _cellButtons.Add((b.Bg, b.Label));
-            x += CellModeW + ControlGap;
+            x += CellModeW[i] + ControlGap;
         }
         x += 24f - ControlGap;
         var shading = SmallButton(body, "Shading", x, ControlsY, ShadingW, ControlH, () =>
@@ -1611,10 +1614,17 @@ internal sealed class NativeStatsMenu
     {
         var t = _theme;
         int n = cols.N;
-        var corner = UiKit.Text(_matrixHeader, "Corner", "attacker \\ victim", t.ColumnHeader.With(size: 20f, style: FontStyles.Normal),
-            TextAlignmentOptions.BottomLeft, 12f);
-        corner.color = t.Muted;
-        corner.rectTransform.At(36f, 0f, cols.NameW - 46f, MatrixHeaderH - 8f);
+        // Split corner cell: a thin diagonal from the top-left (the row highlights' left edge) to the bottom-right (where
+        // the first column meets the first row), "victim" above it by the column names, "attacker" below it by the rows.
+        float cornerW = cols.NameW - 16f;
+        var line = UiKit.Image(_matrixHeader, "Corner line", new SpriteStyle(null, dividerColor)).rectTransform;
+        line.At(16f, 0f, Mathf.Sqrt(cornerW * cornerW + MatrixHeaderH * MatrixHeaderH), DividerW).pivot = new Vector2(0f, 0.5f);
+        line.localEulerAngles = new Vector3(0f, 0f, -Mathf.Atan2(MatrixHeaderH, cornerW) * Mathf.Rad2Deg);
+        var cornerStyle = t.ColumnHeader.With(color: t.Muted, size: 20f, style: FontStyles.Normal);
+        UiKit.Text(_matrixHeader, "Victim", "victim", cornerStyle, TextAlignmentOptions.TopRight)
+            .rectTransform.At(cols.NameW / 2f, 4f, cols.NameW / 2f - 10f, 30f);
+        UiKit.Text(_matrixHeader, "Attacker", "attacker", cornerStyle, TextAlignmentOptions.BottomLeft)
+            .rectTransform.At(24f, MatrixHeaderH - 36f, cols.NameW / 2f - 24f, 30f);
         const float headNameY = 42f;
         float headAvatarH = Mathf.Round(Mathf.Lerp(36f, 40f, Mathf.InverseLerp(GridCellMin, GridCellMax, cols.PlayerW)));
         float headAvatarW = Mathf.Min(Mathf.Round(64f * headAvatarH / 44f), cols.PlayerW - 8f);

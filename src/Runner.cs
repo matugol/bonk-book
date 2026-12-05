@@ -23,13 +23,13 @@ internal sealed class Runner : MonoBehaviour
     private bool _inputBlockedByUs;
     private bool _inputBlockingBroken;
 
-    internal static void Create(ConfigEntry<Key> toggleKey, ConfigEntry<bool> gridShading)
+    internal static void Create(ConfigEntry<Key> toggleKey, ConfigEntry<bool> gridShading, ConfigEntry<CellMode> cellMode)
     {
         var go = new GameObject("BonkBook.Runner") { hideFlags = HideFlags.HideAndDontSave };
         DontDestroyOnLoad(go);
         var runner = go.AddComponent<Runner>();
         runner._toggleKey = toggleKey;
-        runner._menu = new StatsMenu(go.transform, gridShading);
+        runner._menu = new StatsMenu(go.transform, gridShading, cellMode);
     }
 
     private void Update()
