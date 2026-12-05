@@ -1,0 +1,41 @@
+# Thunderstore package config for tcli (https://github.com/thunderstore-io/thunderstore-cli).
+# Build/publish through MSBuild so the version comes from BonkBook.csproj (see "Thunderstore" in README.md):
+#   dotnet build -c Release -t:ThunderstoreBuild
+#   dotnet build -c Release -t:ThunderstorePublish   (needs the TCLI_AUTH_TOKEN environment variable)
+# Paths below are relative to this file's folder.
+
+[config]
+schemaVersion = "0.0.1"
+
+[package]
+# Your Thunderstore team name (the "author" part of matugol-BonkBook). Change it if your team is named differently.
+namespace = "matugol"
+name = "BonkBook"
+# Placeholder: always overridden with --package-version $(Version) from BonkBook.csproj.
+versionNumber = "0.0.0"
+description = "Keeps a record of who's been knocking who out: extra scoreboard columns, your all-time stats against every player, and a lobby-wide KO grid."
+websiteUrl = "https://github.com/matugol/bonk-book"
+containsNsfwContent = false
+
+[package.dependencies]
+BepInEx-BepInExPack = "5.4.2305"
+
+[build]
+icon = "./icon.png"
+readme = "../README.md"  # the repo README doubles as the Thunderstore page
+outdir = "../bin/thunderstore"
+
+[[build.copy]]
+source = "../bin/Release/netstandard2.1/BonkBook.dll"
+target = "plugins/BonkBook.dll"
+
+[[build.copy]]
+source = "../LICENSE"
+target = "LICENSE"
+
+[publish]
+repository = "https://thunderstore.io"
+communities = [ "super-battle-golf", ]
+
+[publish.categories]
+super-battle-golf = [ "clientside", "qol", ]

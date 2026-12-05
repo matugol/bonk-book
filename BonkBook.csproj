@@ -86,4 +86,28 @@
     Mirror.Components, Unity.TextMeshPro, UnityEngine.PhysicsModule.
   -->
 
+  <!--
+    Thunderstore package (tcli: dotnet tool install -g tcli). Config: thunderstore/thunderstore.toml.
+      dotnet build -c Release -t:ThunderstoreBuild     -> bin/thunderstore/<namespace>-BonkBook-<Version>.zip
+      dotnet build -c Release -t:ThunderstorePublish   -> builds and uploads it (token from the TCLI_AUTH_TOKEN
+                                                          environment variable; never put the token in a file)
+    The package version is always $(Version) from this file.
+  -->
+  <PropertyGroup>
+    <ThunderstoreConfig>$(MSBuildProjectDirectory)/thunderstore/thunderstore.toml</ThunderstoreConfig>
+  </PropertyGroup>
+
+  <Target Name="ThunderstoreCheck">
+    <Error Condition="'$(Configuration)' != 'Release'" Text="Thunderstore packages are built from the Release build: add -c Release." />
+  </Target>
+
+  <Target Name="ThunderstoreBuild" DependsOnTargets="ThunderstoreCheck;Build">
+    <Exec Command="tcli build --config-path &quot;$(ThunderstoreConfig)&quot; --package-version $(Version)" />
+  </Target>
+
+  <Target Name="ThunderstorePublish" DependsOnTargets="ThunderstoreCheck;Build">
+    <Error Condition="'$(TCLI_AUTH_TOKEN)' == ''" Text="Set the TCLI_AUTH_TOKEN environment variable to your Thunderstore service account token first." />
+    <Exec Command="tcli publish --config-path &quot;$(ThunderstoreConfig)&quot; --package-version $(Version)" />
+  </Target>
+
 </Project>
