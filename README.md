@@ -4,11 +4,7 @@ A Super Battle Golf mod that keeps score of who knocked out whom.
 
 ![Lobby tab: who knocked out whom, all time](https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/lobby.png)
 
-<p align="center">
-<a href="https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/rivals.png"><img src="https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/rivals.png" width="32%" alt="Rivals tab: your nemesis, favourite victim and closest rivalry"></a>
-<a href="https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/scoreboard.png"><img src="https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/scoreboard.png" width="32%" alt="Tab scoreboard with the Taken and vs You columns"></a>
-<a href="https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/lobby-session-kos.png"><img src="https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/lobby-session-kos.png" width="32%" alt="Lobby tab: this session, knockouts only"></a>
-</p>
+<p><a href="https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/rivals.png"><img src="https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/thumb-rivals.png" width="33.33%" alt="Rivals tab: your nemesis, favourite victim and closest rivalry"></a><a href="https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/scoreboard.png"><img src="https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/thumb-scoreboard.png" width="33.33%" alt="Tab scoreboard with the Taken and vs You columns"></a><a href="https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/lobby-session-kos.png"><img src="https://raw.githubusercontent.com/matugol/bonk-book/main/docs/screenshots/thumb-lobby-session-kos.png" width="33.33%" alt="Lobby tab: this session, knockouts only"></a></p>
 
 ## Features
 
