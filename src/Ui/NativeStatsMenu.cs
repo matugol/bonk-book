@@ -1272,8 +1272,7 @@ internal sealed class NativeStatsMenu
         {
             var r = rows[i];
             var row = RowBase(_rivalsContent, RowH, t.RowColors[i % t.RowColors.Length]);
-            _iconByKey.TryGetValue(r.Key, out var icon);
-            Avatar(row, icon, 30f, 0f, 64f, RowH);
+            Avatar(row, RivalIcon(r.Key), 30f, 0f, 64f, RowH);
             UiKit.Text(row, "Name", Escape(r.Name), t.Row, TextAlignmentOptions.Left, 14f).rectTransform.At(104f, 0f, RivalColX0 - 120f, RowH);
             NumberCell(row, r.KoDealt, t.Dealt, RivalColX0, RivalColW, RowH);
             NumberCell(row, r.KoReceived, t.Received, RivalColX0 + RivalColW, RivalColW, RowH);
@@ -1379,9 +1378,12 @@ internal sealed class NativeStatsMenu
         // Breathing room around the dash (TMP <space>, relative to the font size so it scales with auto-size).
         card.Tally.text = $"{Part(r.KoDealt, youScale, green)}<space=0.14em>{dashPart}<space=0.14em>{Part(r.KoReceived, themScale, red)}";
         UiKit.DestroyChildren(card.AvatarSlot);
-        _iconByKey.TryGetValue(r.Key, out var icon);
-        Avatar(card.AvatarSlot, icon, 0f, 0f, 54f, CardRowH);
+        Avatar(card.AvatarSlot, RivalIcon(r.Key), 0f, 0f, 54f, CardRowH);
     }
+
+    /// <summary>Their lobby icon if they are in your lobby, else their Steam avatar (filled in when it arrives).</summary>
+    private Sprite? RivalIcon(string key) =>
+        _iconByKey.TryGetValue(key, out var icon) && icon != null ? icon : SteamAvatars.For(key);
 
     // ---- lobby
 

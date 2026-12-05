@@ -69,6 +69,16 @@ internal static class PlayerIdentity
 
     public static void AttachAliasMap(Dictionary<string, string> steamIdByPuid) => _steamIdByPuid = steamIdByPuid;
 
+    /// <summary>The SteamID64 of a "steam:" key, or of an "eos:" key with a known Steam alias.</summary>
+    public static bool SteamIdOf(string key, out ulong steamId)
+    {
+        steamId = 0;
+        string? id = null;
+        if (key.StartsWith(SteamPrefix, StringComparison.Ordinal)) id = key.Substring(SteamPrefix.Length);
+        else if (key.StartsWith(EosPrefix, StringComparison.Ordinal)) _steamIdByPuid.TryGetValue(key.Substring(EosPrefix.Length), out id);
+        return id != null && ulong.TryParse(id, out steamId) && steamId != 0;
+    }
+
     public static ulong LocalGuid
     {
         get

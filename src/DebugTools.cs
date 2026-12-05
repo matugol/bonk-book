@@ -174,6 +174,44 @@ internal static class DebugTools
         icons.GetPlatformPlayerIcon(steamId, PlayerIconManager.IconSize.Large, id.LargeIcon);
         return true;
     }
+
+    /// <summary>
+    /// Checks the Rivals tab's Steam avatar path (<see cref="SteamAvatars"/>) with your own SteamID: saves its sprite as
+    /// it is now to <paramref name="path"/> (the first call starts the download; call again later to see what arrived).
+    /// The texture is filled on the GPU, so it is read back through a render texture.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void CheckSteamAvatar(string path)
+    {
+        var sprite = Steamworks.SteamClient.IsValid ? SteamAvatars.For(PlayerIdentity.SteamPrefix + Steamworks.SteamClient.SteamId.Value) : null;
+        if (sprite == null)
+        {
+            Plugin.Log.LogDebug("[DEBUG] Steam avatar check: no sprite (Steam or the icon manager not available)");
+            return;
+        }
+        var tex = sprite.texture;
+        var rt = RenderTexture.GetTemporary(tex.width, tex.height);
+        Graphics.Blit(tex, rt);
+        var previous = RenderTexture.active;
+        RenderTexture.active = rt;
+        var copy = new Texture2D(tex.width, tex.height, TextureFormat.RGB24, mipChain: false);
+        copy.ReadPixels(new Rect(0f, 0f, tex.width, tex.height), 0, 0);
+        RenderTexture.active = previous;
+        RenderTexture.ReleaseTemporary(rt);
+        File.WriteAllBytes(path, copy.EncodeToPNG());
+        UnityEngine.Object.Destroy(copy);
+        Plugin.Log.LogDebug($"[DEBUG] Steam avatar check: saved {path}");
+    }
+}
+
+/// <summary>Showcase players who are not in the lobby (Rivals tab) get their portrait where a Steam avatar would go.</summary>
+internal static partial class SteamAvatars
+{
+    static partial void DebugAvatar(string key, ref Sprite? sprite)
+    {
+        if (key.StartsWith(DebugTools.KeyPrefix, StringComparison.Ordinal))
+            DebugTools.Avatars.TryGetValue(key.Substring(DebugTools.KeyPrefix.Length), out sprite);
+    }
 }
 
 // ---------------------------------------------------------------- tracker: injection and sample lobbies
@@ -1035,6 +1073,7 @@ internal sealed class AutoScreenshots : MonoBehaviour
         yield return new WaitForSecondsRealtime(SettleSeconds); // the player spawns, the camera settles
         Step("hide the HUD", () => ShowHud(false));
         Step("load avatars", () => Note(DebugTools.LoadShowcaseAvatars()));
+        Step("Steam avatar check", () => DebugTools.CheckSteamAvatar(Path.Combine(_dir, "steam-avatar-before.png")));
         yield return new WaitForSecondsRealtime(2f); // your Steam avatar arrives asynchronously
         if (!Step("showcase stats", () => Plugin.Tracker.InjectShowcase())) yield break;
         yield return StartCoroutine(OpenMenu());
@@ -1045,6 +1084,7 @@ internal sealed class AutoScreenshots : MonoBehaviour
             Step($"{name}: lobby", () => Plugin.Tracker.ShowcaseLobby(six));
             yield return StartCoroutine(Shot(tab, cells, true, name, range: range));
         }
+        Step("Steam avatar check", () => DebugTools.CheckSteamAvatar(Path.Combine(_dir, "steam-avatar-after.png")));
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
