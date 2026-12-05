@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-using System.Text;
 using KnockoutStats.Ui;
 using TMPro;
 using UnityEngine;
@@ -33,10 +32,10 @@ public enum ScoreboardRange
 /// pass the original knockouts header is compared with the row's knockouts cell; if the header group moved differently
 /// than the rows (alignment), its padding is corrected once.
 ///
-/// Anything unexpected: logged once, the changes are undone and the integration is off for the rest of the session.
-/// If the knockouts label is not inside a layout group, the old fallback (manual placement right of the row) is used.
+/// Anything unexpected (including a knockouts label that is not inside a layout group): logged once, the changes are
+/// undone and the integration is off for the rest of the session.
 /// </summary>
-internal static class ScoreboardColumns
+internal static partial class ScoreboardColumns
 {
     private const string CellName = "KnockoutStats_VsYou";
     private const string HeaderName = "KnockoutStats_VsYouHeader";
@@ -49,9 +48,7 @@ internal static class ScoreboardColumns
         public ScoreboardEntry Entry = null!;
         public GameObject Cell = null!;
         public TMP_Text Text = null!;
-        public RectTransform Source = null!; // the original knockouts cell (layout child or the label itself)
-        public bool InLayout;
-        public bool Placed;
+        public RectTransform Source = null!; // the original knockouts cell (child of the stats layout group)
         public ulong Guid;
 
         // Widening applied to the row (undone on Disable).
@@ -73,9 +70,6 @@ internal static class ScoreboardColumns
     private static ScoreboardRange _range = ScoreboardRange.Match;
     private static bool _enabled;
     private static bool _disabled;
-    private static bool _dumpedRow;
-    private static ScoreboardEntry? _pendingDump;
-    private static bool _dumpedScoreboard;
     private static int _shownVersion = -1;
     private static Transform? _staging;
 
@@ -89,7 +83,12 @@ internal static class ScoreboardColumns
     {
         _enabled = enabled;
         _range = range;
+        _shownVersion = -1; // [Scoreboard] Range changed at runtime: refresh the cells on the next tick
     }
+
+    // Debug build only (DebugTools.cs): one-time hierarchy dumps. Calls are removed in Release.
+    static partial void DebugOnPopulate(ScoreboardEntry entry);
+    static partial void DebugTick();
 
     // ---------------------------------------------------------------- called from the PopulateWith postfix
 
@@ -98,13 +97,7 @@ internal static class ScoreboardColumns
         if (!_enabled || _disabled || entry == null) return;
         try
         {
-            // Dumped on the next frame, after a layout pass, so RectTransform sizes are real.
-            if (Plugin.DebugMode && !_dumpedRow)
-            {
-                _dumpedRow = true;
-                _pendingDump = entry;
-            }
-
+            DebugOnPopulate(entry);
             var row = GetOrCreateRow(entry);
             if (row == null) return;
             row.Guid = playerGuid;
@@ -122,15 +115,7 @@ internal static class ScoreboardColumns
     public static void Tick(int statsVersion)
     {
         if (!_enabled) return;
-        if (_pendingDump != null)
-        {
-            // Also runs when the integration got disabled: that's when the dump is most useful.
-            var entry = _pendingDump;
-            _pendingDump = null;
-            try { Canvas.ForceUpdateCanvases(); }
-            catch (Exception) { /* dump anyway */ }
-            DumpRow(entry);
-        }
+        DebugTick(); // also when the integration got disabled: that's when a dump is most useful
         if (_disabled || Rows.Count == 0) return;
         try
         {
@@ -140,7 +125,7 @@ internal static class ScoreboardColumns
             foreach (var row in Rows.Values)
             {
                 if (row.Entry == null || row.Cell == null || !row.Entry.gameObject.activeInHierarchy) continue;
-                if (!row.Placed || !HeaderDoneFor.Contains(ParentId(row.Entry))) { needsLayout = true; break; }
+                if (!HeaderDoneFor.Contains(ParentId(row.Entry))) { needsLayout = true; break; }
             }
             foreach (var h in Headers)
                 if (!h.Checked) { needsLayout = true; break; }
@@ -154,7 +139,6 @@ internal static class ScoreboardColumns
                     var row = kv.Value;
                     if (row.Entry == null || row.Cell == null) { DeadRows.Add(kv.Key); continue; }
                     if (!row.Entry.gameObject.activeInHierarchy) continue;
-                    if (!row.Placed) PlaceManually(row);
                     EnsureHeader(row);
                     if (_disabled) return;
                 }
@@ -167,12 +151,6 @@ internal static class ScoreboardColumns
                 _shownVersion = statsVersion;
                 foreach (var row in Rows.Values)
                     if (row.Text != null && row.Entry != null) SetCell(row.Text, row.Guid);
-            }
-
-            if (Plugin.DebugMode && !_dumpedScoreboard)
-            {
-                _dumpedScoreboard = true;
-                DumpScoreboard();
             }
         }
         catch (Exception e)
@@ -212,7 +190,12 @@ internal static class ScoreboardColumns
             return null;
         }
 
-        var source = FindLayoutChild(entry.transform, label.transform, out bool inLayout);
+        var source = FindLayoutChild(entry.transform, label.transform);
+        if (source == null)
+        {
+            Disable("the knockouts label is not inside a layout group; unexpected scoreboard layout");
+            return null;
+        }
         if (source is not RectTransform sourceRect)
         {
             Disable($"knockouts cell '{source.name}' has no RectTransform; unexpected scoreboard layout");
@@ -271,24 +254,15 @@ internal static class ScoreboardColumns
             Cell = clone,
             Text = text,
             Source = sourceRect,
-            InLayout = inLayout,
-            Placed = inLayout, // layout groups position it; otherwise placed on the next Tick
         };
 
-        if (inLayout)
-        {
-            clone.transform.SetSiblingIndex(source.GetSiblingIndex() + 1);
-            if (existing == null) Widen(row);
-        }
-        else
-        {
-            IgnoreParentLayout(clone);
-        }
+        clone.transform.SetSiblingIndex(source.GetSiblingIndex() + 1);
+        if (existing == null) Widen(row);
         clone.SetActive(true);
 
         Rows[id] = row;
         Plugin.Log.LogDebug($"Scoreboard: added '{CellName}' to row {entry.name} " +
-                            (inLayout ? $"(after '{source.name}' in '{source.parent!.name}', widened by {row.Widened:0})" : "(manual placement)"));
+                            $"(after '{source.name}' in '{source.parent!.name}', widened by {row.Widened:0})");
         return row;
     }
 
@@ -359,9 +333,9 @@ internal static class ScoreboardColumns
 
     /// <summary>
     /// Walk up from the label to the first ancestor (inside the row) that has a HorizontalLayoutGroup; return the
-    /// layout group's child on that path. If there is none, return the label itself (manual placement).
+    /// layout group's child on that path, or null if there is none.
     /// </summary>
-    private static Transform FindLayoutChild(Transform root, Transform label, out bool inLayout)
+    private static Transform? FindLayoutChild(Transform root, Transform label)
     {
         // The column cell is the HIGHEST ancestor of the label that still holds only this one label and sits in a
         // HorizontalLayoutGroup. E.g. Stats(HLG) > Knockouts(HLG: medal + label) > Knockouts Label: the cell is
@@ -374,40 +348,7 @@ internal static class ScoreboardColumns
             if (t.parent != null && t.parent.GetComponent<HorizontalLayoutGroup>() != null) cell = t;
             t = t.parent;
         }
-        inLayout = cell != null;
-        return cell ?? label;
-    }
-
-    /// <summary>Manually placed clones must not be moved by a (vertical/grid) layout group of their parent.</summary>
-    private static void IgnoreParentLayout(GameObject clone)
-    {
-        var le = clone.GetComponent<LayoutElement>();
-        if (le == null) le = clone.AddComponent<LayoutElement>();
-        le.ignoreLayout = true;
-    }
-
-    /// <summary>No layout group: put the clone to the right of the rightmost element in the row.</summary>
-    private static void PlaceManually(Row row)
-    {
-        row.Placed = true;
-        if (row.InLayout) return;
-
-        float maxRight = float.NegativeInfinity;
-        var corners = new Vector3[4];
-        foreach (var rt in row.Entry.GetComponentsInChildren<RectTransform>(false))
-        {
-            if (rt.transform.IsChildOf(row.Cell.transform)) continue;
-            if (rt.rect.width <= 0.01f) continue;
-            rt.GetWorldCorners(corners);
-            if (corners[2].x > maxRight) maxRight = corners[2].x;
-        }
-        if (float.IsNegativeInfinity(maxRight)) return;
-
-        row.Source.GetWorldCorners(corners);
-        float srcLeft = corners[0].x;
-        float width = corners[2].x - corners[0].x;
-        float dx = maxRight + width * 0.15f - srcLeft;
-        row.Cell.transform.position = row.Source.position + new Vector3(dx, 0f, 0f);
+        return cell;
     }
 
     // ---------------------------------------------------------------- header
@@ -424,11 +365,6 @@ internal static class ScoreboardColumns
     {
         int parentId = ParentId(row.Entry);
         if (!HeaderDoneFor.Add(parentId)) return;
-        if (!row.InLayout)
-        {
-            Plugin.Log.LogInfo("Scoreboard: column placed manually; no 'vs You' header.");
-            return;
-        }
 
         var scoreboard = row.Entry.GetComponentInParent<Scoreboard>(true);
         if (scoreboard == null)
@@ -603,10 +539,8 @@ internal static class ScoreboardColumns
             h.Row.Source.GetWorldCorners(corners);
             float colWidth = corners[2].x - corners[0].x;
             float delta = Center(h.Original) - Center(h.Row.Source);
-            bool corrected = false;
             if (Mathf.Abs(delta) > Mathf.Max(colWidth * 0.1f, 2f) && h.Group.TryGetComponent<HorizontalLayoutGroup>(out var g))
             {
-                corrected = true;
                 float scale = Mathf.Approximately(h.Group.lossyScale.x, 0f) ? 1f : h.Group.lossyScale.x;
                 int dx = Mathf.RoundToInt(-delta / scale);
                 float align = (int)g.childAlignment % 3 * 0.5f; // 0 left, 0.5 center, 1 right
@@ -619,62 +553,11 @@ internal static class ScoreboardColumns
                 Plugin.Log.LogInfo($"Scoreboard: header row was {delta:0.#} px off the rows after inserting 'vs You'; " +
                                    $"shifted '{h.Group.name}' by {dx} (alignment {g.childAlignment}).");
             }
-            else if (Plugin.DebugMode)
+            else
             {
                 float off = Center((RectTransform)h.Clone.transform) - Center((RectTransform)h.Row.Cell.transform);
-                Plugin.Log.LogInfo($"[DEBUG] Scoreboard header aligned (knockouts header off by {delta:0.#} px, 'vs You' header off by {off:0.#} px).");
+                Plugin.Log.LogDebug($"Scoreboard header aligned (knockouts header off by {delta:0.#} px, 'vs You' header off by {off:0.#} px).");
             }
-            LogColumnPositions(h, corrected);
-        }
-    }
-
-    /// <summary>
-    /// One log line per header: for each header item, its x centre and the x centre of the matching row element
-    /// (by name: "Wins title" -> "Wins", our header -> our cell), in canvas units, and the difference.
-    /// </summary>
-    private static void LogColumnPositions(Header h, bool relayout)
-    {
-        try
-        {
-            if (relayout) Canvas.ForceUpdateCanvases();
-            var canvas = h.Group.GetComponentInParent<Canvas>();
-            Transform space = canvas != null ? canvas.rootCanvas.transform : h.Group.root;
-            var corners = new Vector3[4];
-            float X(RectTransform rt)
-            {
-                rt.GetWorldCorners(corners);
-                return space.InverseTransformPoint((corners[0] + corners[2]) * 0.5f).x;
-            }
-
-            var rowParts = h.Row.Entry.GetComponentsInChildren<RectTransform>(false);
-            var sb = new StringBuilder("Scoreboard columns (header x / row x / diff, canvas units):");
-            foreach (Transform child in h.Group)
-            {
-                if (!child.gameObject.activeInHierarchy || child is not RectTransform hrt) continue;
-                RectTransform? match = null;
-                if (child.name == HeaderName) match = h.Row.Cell.transform as RectTransform;
-                else
-                {
-                    foreach (var part in rowParts)
-                    {
-                        if (part.name.Length < 3 || part.name == CellName || part.IsChildOf(h.Row.Cell.transform)) continue;
-                        if (!child.name.StartsWith(part.name, StringComparison.OrdinalIgnoreCase)) continue;
-                        if (match == null || part.name.Length > match.name.Length) match = part;
-                    }
-                }
-                float hx = X(hrt);
-                if (match == null) sb.Append($" | {child.name} {hx:0}/-");
-                else
-                {
-                    float rx = X(match);
-                    sb.Append($" | {child.name} {hx:0}/{rx:0}/{hx - rx:+0;-0;0}");
-                }
-            }
-            Plugin.Log.LogInfo(sb.ToString());
-        }
-        catch (Exception e)
-        {
-            Plugin.Log.LogDebug($"Scoreboard: column position log failed: {e.Message}");
         }
     }
 
@@ -695,9 +578,14 @@ internal static class ScoreboardColumns
         big = false;
         if (playerGuid != 0 && playerGuid == PlayerIdentity.LocalGuid)
         {
-            if (!Plugin.DebugMode) return "";
-            big = Plugin.Tracker.DebugLargeNumbers;
-            return big ? Pair(1234, 567) : Pair(3, 1); // debug: sample values to preview the column solo
+#if DEBUG
+            if (DebugTools.Enabled)
+            {
+                big = DebugTools.LargeNumbers;
+                return big ? Pair(1234, 567) : Pair(3, 1); // sample values to preview the column solo
+            }
+#endif
+            return "";
         }
 
         var tracker = Plugin.Tracker;
@@ -738,8 +626,6 @@ internal static class ScoreboardColumns
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static Image? GetInfoBackground(ScoreboardEntry entry) => entry.infoBackground;
 
-    private static string RelativePath(Transform root, Transform target) => UiKit.RelativePath(root, target);
-
     private static void Disable(string reason)
     {
         if (_disabled) return;
@@ -759,109 +645,5 @@ internal static class ScoreboardColumns
             try { if (h.Clone != null) h.Clone.SetActive(false); }
             catch (Exception) { /* best effort */ }
         }
-    }
-
-    // ---------------------------------------------------------------- debug dumps ([Debug] EnableDebugKeys)
-
-    private static void DumpRow(ScoreboardEntry entry)
-    {
-        try
-        {
-            var sb = new StringBuilder();
-            sb.AppendLine($"[DEBUG] Scoreboard row hierarchy ({entry.name}, prefab row of {entry.transform.parent?.name ?? "<no parent>"}):");
-            var label = GetKnockoutsLabel(entry);
-            if (label != null) sb.AppendLine($"  knockouts label = {RelativePath(entry.transform, label.transform)}");
-            var medal = GetKnockoutMedal(entry);
-            if (medal != null) sb.AppendLine($"  knockoutMedal   = {RelativePath(entry.transform, medal.transform)}");
-            DumpTransform(sb, entry.transform, 1, 12);
-            Plugin.Log.LogInfo(sb.ToString());
-        }
-        catch (Exception e)
-        {
-            Plugin.Log.LogInfo($"[DEBUG] Scoreboard row dump failed: {e.Message}");
-        }
-    }
-
-    private static void DumpScoreboard()
-    {
-        try
-        {
-            if (!SingletonBehaviour<Scoreboard>.HasInstance) return;
-            var root = SingletonBehaviour<Scoreboard>.Instance.transform;
-            var sb = new StringBuilder();
-            sb.AppendLine("[DEBUG] Scoreboard labels outside rows (path | text | world center | size):");
-            var corners = new Vector3[4];
-            foreach (var t in root.GetComponentsInChildren<TMP_Text>(false))
-            {
-                if (t.GetComponentInParent<ScoreboardEntry>(true) != null) continue;
-                t.rectTransform.GetWorldCorners(corners);
-                var c = (corners[0] + corners[2]) * 0.5f;
-                sb.AppendLine($"  {RelativePath(root, t.transform)} | \"{Trim(t.text)}\" | ({c.x:0},{c.y:0}) | {t.rectTransform.rect.size}" +
-                              $" | layout parent: {LayoutDesc(t.transform.parent)}");
-            }
-            var normal = GetDefaultScoreboard(SingletonBehaviour<Scoreboard>.Instance);
-            if (normal != null)
-            {
-                sb.AppendLine("[DEBUG] Scoreboard header hierarchy (rows excluded):");
-                DumpTransform(sb, normal.transform, 1, 4, skipRows: true);
-            }
-            foreach (var row in Rows.Values)
-            {
-                if (row.Cell == null) continue;
-                row.Cell.GetComponent<RectTransform>()?.GetWorldCorners(corners);
-                sb.AppendLine($"  our cell in {row.Entry.name}: world ({(corners[0].x + corners[2].x) * 0.5f:0},{(corners[0].y + corners[1].y) * 0.5f:0}), " +
-                              $"inLayout={row.InLayout}");
-                break;
-            }
-            Plugin.Log.LogInfo(sb.ToString());
-        }
-        catch (Exception e)
-        {
-            Plugin.Log.LogInfo($"[DEBUG] Scoreboard dump failed: {e.Message}");
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static GameObject? GetDefaultScoreboard(Scoreboard sb) => sb.defaultScoreboard;
-
-    private static void DumpTransform(StringBuilder sb, Transform t, int depth, int maxDepth, bool skipRows = false)
-    {
-        if (skipRows && t.GetComponent<ScoreboardEntry>() != null) return;
-        var indent = new string(' ', depth * 2);
-        var comps = new List<string>();
-        foreach (var c in t.GetComponents<Component>())
-        {
-            if (c == null || c is Transform) continue;
-            comps.Add(c.GetType().Name);
-        }
-        sb.Append($"{indent}{t.name}{(t.gameObject.activeSelf ? "" : " (inactive)")} [{string.Join(", ", comps)}]");
-        if (t is RectTransform rt)
-            sb.Append($" size={rt.rect.size} pos={rt.anchoredPosition} anchors={rt.anchorMin}-{rt.anchorMax} pivot={rt.pivot}");
-        var layout = LayoutDesc(t);
-        if (layout != "none") sb.Append($" layout={layout}");
-        if (t.TryGetComponent<LayoutElement>(out var le))
-            sb.Append($" LE(min={le.minWidth} pref={le.preferredWidth} flex={le.flexibleWidth} ignore={le.ignoreLayout})");
-        if (t.TryGetComponent<Image>(out var img) && img.sprite != null) sb.Append($" sprite={img.sprite.name}");
-        if (t.TryGetComponent<TMP_Text>(out var text))
-            sb.Append($" text=\"{Trim(text.text)}\" fontSize={text.fontSize} align={text.alignment}");
-        sb.AppendLine();
-        if (depth >= maxDepth) return;
-        for (int i = 0; i < t.childCount; i++) DumpTransform(sb, t.GetChild(i), depth + 1, maxDepth, skipRows);
-    }
-
-    private static string LayoutDesc(Transform? t)
-    {
-        if (t == null) return "none";
-        if (t.TryGetComponent<HorizontalOrVerticalLayoutGroup>(out var g))
-            return $"{g.GetType().Name}(spacing={g.spacing}, ctrlW={g.childControlWidth}, expandW={g.childForceExpandWidth}, pad={g.padding})";
-        if (t.TryGetComponent<LayoutGroup>(out var lg)) return lg.GetType().Name;
-        return "none";
-    }
-
-    private static string Trim(string? s)
-    {
-        if (string.IsNullOrEmpty(s)) return "";
-        s = s!.Replace("\n", " ");
-        return s.Length > 40 ? s.Substring(0, 40) + "..." : s;
     }
 }

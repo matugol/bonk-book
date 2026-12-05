@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>KnockoutStats</AssemblyName>
     <RootNamespace>KnockoutStats</RootNamespace>
-    <Version>0.5.5</Version>
+    <Version>0.6.0</Version>
 
     <!-- Consumed by BepInEx.PluginInfoProps to generate the MyPluginInfo class. -->
     <BepInExPluginGuid>com.matias.sbg.knockoutstats</BepInExPluginGuid>
@@ -69,7 +69,7 @@
     <Reference Include="UnityEngine.UI"><HintPath>$(ManagedDir)UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.UIModule"><HintPath>$(ManagedDir)UnityEngine.UIModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(ManagedDir)UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
-    <!-- Debug screenshot key (Ctrl+F6). -->
+    <!-- Debug build screenshot key (Ctrl+F6, DebugTools.cs). -->
     <Reference Include="UnityEngine.ScreenCaptureModule"><HintPath>$(ManagedDir)UnityEngine.ScreenCaptureModule.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 

@@ -9,18 +9,15 @@ namespace KnockoutStats;
 
 /// <summary>
 /// Optional Steam Cloud copy of the real stats file, through the game's own Steam remote storage (Facepunch
-/// Steamworks, initialised by the game). Only ever touches <see cref="FileName"/> (and deletes our own pre-0.5.1
-/// <see cref="LegacyFileName"/> once the new file is written). The game's cloud quota is small and shared with its own
-/// saves, so our file is capped at <see cref="MaxFileBytes"/> and never written if that would leave less than
-/// <see cref="GameReserveBytes"/> free. Every failure is logged once and the mod carries on with the local file.
-/// Never used in debug mode.
+/// Steamworks, initialised by the game). Only ever touches <see cref="FileName"/>. The game's cloud quota is small and
+/// shared with its own saves, so our file is capped at <see cref="MaxFileBytes"/> and never written if that would leave
+/// less than <see cref="GameReserveBytes"/> free. Every failure is logged once and the mod carries on with the local file.
+/// Never used in Debug builds.
 /// </summary>
 public sealed class SteamCloud
 {
     /// <summary>gzip-compressed compact JSON.</summary>
     public const string FileName = "KnockoutStats.json.gz";
-    /// <summary>0.5.0 wrote plain indented JSON under this name; read once, deleted after the first .gz write.</summary>
-    public const string LegacyFileName = "KnockoutStats.json";
 
     public const long MaxFileBytes = 256 * 1024;
     public const long GameReserveBytes = 256 * 1024;
@@ -33,8 +30,7 @@ public sealed class SteamCloud
     private State _state;
     private float _nextPoll;
     private float _waitStarted = -1f;
-    private bool _legacyExists;
-    private bool _writeFailLogged, _quotaLogged, _firstWriteLogged, _legacyDeleteLogged;
+    private bool _writeFailLogged, _quotaLogged, _firstWriteLogged;
 
     public SteamCloud(bool enabled, string disabledReason)
     {
@@ -45,9 +41,6 @@ public sealed class SteamCloud
     }
 
     public bool IsReady => _state == State.Ready;
-
-    /// <summary>Our old plain-JSON cloud file is still there (it is replaced by the next write).</summary>
-    public bool HasLegacy => _legacyExists;
 
     /// <summary>Polled from the tracker's Tick. Returns true exactly once, when the cloud becomes usable.</summary>
     public bool PollReady(float now)
@@ -81,25 +74,21 @@ public sealed class SteamCloud
     }
 
     /// <summary>
-    /// The cloud copy as JSON text (the .gz file, else our legacy plain file), or null if there is none. If it exists
-    /// but cannot be read, the cloud is disabled for this launch (so a copy we could not read is never overwritten).
+    /// The cloud copy as JSON text, or null if there is none. If it exists but cannot be read, the cloud is disabled
+    /// for this launch (so a copy we could not read is never overwritten).
     /// </summary>
     public string? ReadText()
     {
         if (_state != State.Ready) return null;
         try
         {
-            _legacyExists = CloudFileExists(LegacyFileName);
-            string? name = CloudFileExists(FileName) ? FileName : _legacyExists ? LegacyFileName : null;
-            if (name == null) return null;
-            var data = CloudFileRead(name);
+            if (!CloudFileExists(FileName)) return null;
+            var data = CloudFileRead(FileName);
             if (data == null || data.Length == 0)
             {
-                MakeUnavailable($"'{name}' exists but could not be read; leaving it untouched");
+                MakeUnavailable($"'{FileName}' exists but could not be read; leaving it untouched");
                 return null;
             }
-            if (name == LegacyFileName)
-                Plugin.Log.LogInfo($"Steam Cloud: found the old plain '{LegacyFileName}'; it is replaced by '{FileName}' on the next cloud write.");
             return Decode(data);
         }
         catch (Exception e)
@@ -163,8 +152,6 @@ public sealed class SteamCloud
                                    "Later saves are logged at Debug level.");
             }
             else Plugin.Log.LogDebug($"Steam Cloud: saved '{FileName}' ({gz.Length} bytes compressed, {jsonLength} bytes of JSON).");
-
-            if (_legacyExists) DeleteLegacy();
         }
         catch (Exception e)
         {
@@ -194,44 +181,16 @@ public sealed class SteamCloud
         return ms.ToArray();
     }
 
-    /// <summary>gzip (detected by its magic bytes) or plain UTF-8 JSON.</summary>
+    /// <summary>gzip-compressed UTF-8 JSON.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static string Decode(byte[] data)
     {
-        if (data.Length >= 2 && data[0] == 0x1f && data[1] == 0x8b)
-        {
-            using var gz = new GZipStream(new MemoryStream(data), CompressionMode.Decompress);
-            using var reader = new StreamReader(gz, Encoding.UTF8);
-            return reader.ReadToEnd();
-        }
-        return Encoding.UTF8.GetString(data).TrimStart('﻿');
+        using var gz = new GZipStream(new MemoryStream(data), CompressionMode.Decompress);
+        using var reader = new StreamReader(gz, Encoding.UTF8);
+        return reader.ReadToEnd();
     }
 
     // ---------------------------------------------------------------- helpers
-
-    private void DeleteLegacy()
-    {
-        try
-        {
-            if (!CloudFileExists(LegacyFileName) || CloudFileDelete(LegacyFileName))
-            {
-                _legacyExists = false;
-                Plugin.Log.LogInfo($"Steam Cloud: removed our old plain '{LegacyFileName}' (now stored as '{FileName}').");
-                return;
-            }
-            if (!_legacyDeleteLogged)
-            {
-                _legacyDeleteLogged = true;
-                Plugin.Log.LogWarning($"Steam Cloud: could not remove the old '{LegacyFileName}'; will retry on the next cloud write.");
-            }
-        }
-        catch (Exception e)
-        {
-            if (_legacyDeleteLogged) return;
-            _legacyDeleteLogged = true;
-            Plugin.Log.LogWarning($"Steam Cloud: could not remove the old '{LegacyFileName}' ({e.Message}); will retry on the next cloud write.");
-        }
-    }
 
     private void MakeUnavailable(string reason)
     {
@@ -253,7 +212,7 @@ public sealed class SteamCloud
     }
 
     // Steamworks calls, each separate and non-inlined: a missing/changed Facepunch assembly throws here, inside the
-    // callers' try/catch, instead of failing the whole class. Only our two file names are ever passed in.
+    // callers' try/catch, instead of failing the whole class. Only our own file name is ever passed in.
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool SteamValid() => SteamClient.IsValid;
@@ -277,9 +236,6 @@ public sealed class SteamCloud
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool CloudFileWrite(string name, byte[] data) => SteamRemoteStorage.FileWrite(name, data);
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool CloudFileDelete(string name) => SteamRemoteStorage.FileDelete(name);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static ulong QuotaRemaining() => SteamRemoteStorage.QuotaRemainingBytes;

@@ -26,7 +26,7 @@ public class StatTotals
     /// <summary>Eliminated with nobody credited.</summary>
     public int SelfEliminations { get; set; }
     /// <summary>The game's "matches" are individual holes: counted once per hole that reaches tee-off.</summary>
-    public int MatchesPlayed { get; set; }
+    public int HolesPlayed { get; set; }
 
     public void Add(StatTotals other)
     {
@@ -36,12 +36,12 @@ public class StatTotals
         EliminationsDealt += other.EliminationsDealt;
         EliminationsReceived += other.EliminationsReceived;
         SelfEliminations += other.SelfEliminations;
-        MatchesPlayed += other.MatchesPlayed;
+        HolesPlayed += other.HolesPlayed;
     }
 
     [JsonIgnore]
     public bool IsZero => KnockoutsDealt == 0 && KnockoutsReceived == 0 && SelfKnockouts == 0 && EliminationsDealt == 0 &&
-                          EliminationsReceived == 0 && SelfEliminations == 0 && MatchesPlayed == 0;
+                          EliminationsReceived == 0 && SelfEliminations == 0 && HolesPlayed == 0;
 }
 
 /// <summary>Head-to-head counters between the local player and one opponent.</summary>
@@ -279,13 +279,20 @@ public class PersistedStats : StatsView
 
     /// <summary>EOS product user id → SteamID64, so eos: entries can be merged into steam: entries later.</summary>
     public Dictionary<string, string> SteamIdByPuid { get; set; } = new();
+
+    /// <summary>
+    /// Some opponents / lobby pairs were left out to fit the Steam Cloud budget (see KnockoutTracker.TrimForCloud), or
+    /// the stats were restored from such a copy. Only written when true.
+    /// </summary>
+    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public bool Trimmed { get; set; }
 }
 
 /// <summary>
 /// Records knockout/elimination events (personal: involving the local player; lobby-wide: between any two other
 /// players) and persists them as JSON under BepInEx/config.
 /// </summary>
-public class KnockoutTracker
+public partial class KnockoutTracker
 {
     private enum EventKind { Knockout, SelfKnockout, Elimination, SelfElimination }
 
@@ -296,10 +303,6 @@ public class KnockoutTracker
     /// <summary>Normal stats file.</summary>
     public static readonly string DefaultSavePath =
         Path.Combine(Paths.ConfigPath, MyPluginInfo.PLUGIN_GUID + ".stats.json");
-
-    /// <summary>Stats file used when [Debug] EnableDebugKeys is on, so injected events never touch real stats.</summary>
-    public static readonly string DebugSavePath =
-        Path.Combine(Paths.ConfigPath, MyPluginInfo.PLUGIN_GUID + ".stats.debug.json");
 
     public string SavePath { get; }
 
@@ -315,11 +318,13 @@ public class KnockoutTracker
     /// <summary>A course is being played (see <see cref="UpdateCourseState"/>).</summary>
     public bool CourseActive { get; private set; }
 
-    /// <summary>True while a course is active (debug: also after Ctrl+F7 filled sample match data).</summary>
+#if DEBUG
+    /// <summary>True while a course is active (Debug build: also after Ctrl+F7 filled sample match data).</summary>
     public bool InMatch => CourseActive || _debugMatch;
-
-    /// <summary>Debug only: fake players treated as present in the lobby (Ctrl+F7).</summary>
-    public List<ResolvedPlayer> DebugLobby { get; } = new();
+#else
+    /// <summary>True while a course is active.</summary>
+    public bool InMatch => CourseActive;
+#endif
 
     /// <summary>Incremented on every change; lets the UI cache sorted lists.</summary>
     public int Version { get; private set; }
@@ -336,6 +341,8 @@ public class KnockoutTracker
     private int _lastTrimDrop;              // items dropped by the last trimmed cloud copy (starting guess next time)
     /// <summary>LastSavedUtc of the local file as loaded (MinValue = none). Saves before the cloud sync don't move it.</summary>
     private DateTime _localSavedUtc = DateTime.MinValue;
+    /// <summary>The local file as loaded was itself restored from a trimmed cloud copy.</summary>
+    private bool _localTrimmed;
     /// <summary>[Storage] CloudSyncedHere: this PC has synced with Steam Cloud before (see <see cref="ReconcileCloud"/>).</summary>
     private readonly ConfigEntry<bool>? _cloudSyncedHere;
     private bool _localFileAtLoad;
@@ -347,7 +354,6 @@ public class KnockoutTracker
     private bool _startPending;   // RpcInformStartingCourse seen; Match already reset for it
     private bool _endedLatch;     // RpcInformEndingCourse seen; ignore the course scene until we leave it
     private bool _wasConnected;
-    private bool _debugMatch;
     private bool _courseStateBroken;
 
     /// <summary>Recent events (kind, direction+keys, time) for the duplicate filter.</summary>
@@ -394,14 +400,14 @@ public class KnockoutTracker
         {
             bool iAmAttacker = attacker == local;
             var opponent = PlayerIdentity.Resolve(iAmAttacker ? victim : attacker);
-            RecordVersus(kind, iAmAttacker, opponent, injected: false);
+            RecordVersus(kind, iAmAttacker, opponent);
             return;
         }
 
         // Lobby-wide: every client receives every InfoFeed RPC, so events between two other players are seen too.
         var a = PlayerIdentity.Resolve(attacker);
         var v = PlayerIdentity.Resolve(victim);
-        RecordPair(kind, a, v, injected: false);
+        RecordPair(kind, a, v);
     }
 
     private void OnSelf(EventKind kind, ulong player)
@@ -412,21 +418,21 @@ public class KnockoutTracker
             Plugin.Log.LogDebug($"Ignored {kind} of {player}: not you ({local}).");
             return;
         }
-        RecordSelf(kind, injected: false);
+        RecordSelf(kind);
     }
 
     // ---------------------------------------------------------------- shared recording (post identity resolution)
-    // Both the InfoFeed hooks and the debug hotkeys end up here, so dedupe, bookkeeping, save debounce
+    // Both the InfoFeed hooks and the Debug build's hotkeys end up here, so dedupe, bookkeeping, save debounce
     // and UI refresh are exercised identically.
 
-    private void RecordVersus(EventKind kind, bool iAmAttacker, ResolvedPlayer opponent, bool injected)
+    private void RecordVersus(EventKind kind, bool iAmAttacker, ResolvedPlayer opponent)
     {
         string label = kind == EventKind.Knockout ? "KO" : "Elim";
         string desc = iAmAttacker
             ? $"{label}: You -> {opponent.Name} [{opponent.Key}]"
             : $"{label}: {opponent.Name} -> You [{opponent.Key}]";
 
-        if (IsDuplicate(kind, (iAmAttacker ? "out>" : "in<") + opponent.Key, desc, injected)) return;
+        if (IsDuplicate(kind, (iAmAttacker ? "out>" : "in<") + opponent.Key, desc)) return;
 
         Apply(view =>
         {
@@ -444,24 +450,24 @@ public class KnockoutTracker
             }
         });
 
-        Plugin.Log.LogInfo(Prefix(injected) + desc);
+        Plugin.Log.LogDebug(desc);
     }
 
-    private void RecordSelf(EventKind kind, bool injected)
+    private void RecordSelf(EventKind kind)
     {
         string desc = kind == EventKind.SelfKnockout ? "Self KO: You" : "Self elim: You";
-        if (IsDuplicate(kind, "self", desc, injected)) return;
+        if (IsDuplicate(kind, "self", desc)) return;
 
         Apply(view =>
         {
             if (kind == EventKind.SelfKnockout) view.Totals.SelfKnockouts++;
             else view.Totals.SelfEliminations++;
         });
-        Plugin.Log.LogInfo(Prefix(injected) + desc);
+        Plugin.Log.LogDebug(desc);
     }
 
     /// <summary>Event between two players, neither of them the local player.</summary>
-    private void RecordPair(EventKind kind, ResolvedPlayer attacker, ResolvedPlayer victim, bool injected)
+    private void RecordPair(EventKind kind, ResolvedPlayer attacker, ResolvedPlayer victim)
     {
         string label = kind == EventKind.Knockout ? "KO" : "Elim";
         string desc = $"Lobby {label}: {attacker.Name} -> {victim.Name} [{attacker.Key} -> {victim.Key}]";
@@ -471,7 +477,7 @@ public class KnockoutTracker
             return;
         }
 
-        if (IsDuplicate(kind, "pair:" + attacker.Key + ">" + victim.Key, desc, injected)) return;
+        if (IsDuplicate(kind, "pair:" + attacker.Key + ">" + victim.Key, desc)) return;
 
         Apply(view =>
         {
@@ -479,42 +485,7 @@ public class KnockoutTracker
             if (kind == EventKind.Knockout) p.Knockouts++;
             else p.Eliminations++;
         });
-        Plugin.Log.LogInfo(Prefix(injected) + desc);
-    }
-
-    private static string Prefix(bool injected) => injected ? "[DEBUG] " : "";
-
-    // ---------------------------------------------------------------- debug injection (F9-F12)
-
-    private static ResolvedPlayer DebugOpponent(string name) => new(PlayerIdentity.DebugPrefix + name, name);
-
-    public void InjectKnockout(bool iAmAttacker, string opponentName)
-    {
-        Plugin.Log.LogInfo(iAmAttacker
-            ? $"[DEBUG] Injecting knockout: You -> {opponentName}"
-            : $"[DEBUG] Injecting knockout: {opponentName} -> You");
-        RecordVersus(EventKind.Knockout, iAmAttacker, DebugOpponent(opponentName), injected: true);
-    }
-
-    public void InjectElimination(bool iAmAttacker, string opponentName)
-    {
-        Plugin.Log.LogInfo(iAmAttacker
-            ? $"[DEBUG] Injecting elimination: You -> {opponentName}"
-            : $"[DEBUG] Injecting elimination: {opponentName} -> You");
-        RecordVersus(EventKind.Elimination, iAmAttacker, DebugOpponent(opponentName), injected: true);
-    }
-
-    /// <summary>Lobby-wide knockout between two fake players (neither is you).</summary>
-    public void InjectPairKnockout(string attackerName, string victimName)
-    {
-        Plugin.Log.LogInfo($"[DEBUG] Injecting lobby knockout: {attackerName} -> {victimName}");
-        RecordPair(EventKind.Knockout, DebugOpponent(attackerName), DebugOpponent(victimName), injected: true);
-    }
-
-    public void InjectSelfElimination()
-    {
-        Plugin.Log.LogInfo("[DEBUG] Injecting self elimination: You");
-        RecordSelf(EventKind.SelfElimination, injected: true);
+        Plugin.Log.LogDebug(desc);
     }
 
     /// <summary>
@@ -543,9 +514,9 @@ public class KnockoutTracker
             }
             else
             {
-                Apply(view => view.Totals.MatchesPlayed++);
+                Apply(view => view.Totals.HolesPlayed++);
                 _holePlayed = true;
-                Plugin.Log.LogInfo($"Match started (holes played this session: {Session.Totals.MatchesPlayed}).");
+                Plugin.Log.LogInfo($"Match started (holes played this session: {Session.Totals.HolesPlayed}).");
             }
         }
         else if (current == MatchState.Ended)
@@ -614,7 +585,7 @@ public class KnockoutTracker
     /// Same kind + same direction + same player(s) within <see cref="DuplicateWindowSeconds"/>. Keeps every event of
     /// the window (not just the last one) so interleaved lobby-wide events can't hide a repeat.
     /// </summary>
-    private bool IsDuplicate(EventKind kind, string eventKey, string desc, bool injected)
+    private bool IsDuplicate(EventKind kind, string eventKey, string desc)
     {
         float now = Time.realtimeSinceStartup;
         _recent.RemoveAll(e => now - e.Time >= DuplicateWindowSeconds);
@@ -629,11 +600,7 @@ public class KnockoutTracker
             }
         }
         if (!dup) _recent.Add((kind, eventKey, now));
-        if (dup)
-        {
-            if (injected) Plugin.Log.LogInfo($"[DEBUG] Ignored duplicate (within {DuplicateWindowSeconds}s): {desc}");
-            else Plugin.Log.LogDebug($"Ignored duplicate {desc}.");
-        }
+        if (dup) Plugin.Log.LogDebug($"Ignored duplicate (within {DuplicateWindowSeconds}s): {desc}.");
         return dup;
     }
 
@@ -660,7 +627,7 @@ public class KnockoutTracker
         ResetMatch("course starting");
         _startPending = true;
         _endedLatch = false;
-        _debugMatch = false;
+        ClearDebugMatch();
         CourseActive = false; // becomes true once the course scene is up (UpdateCourseState)
         Version++; // UI refresh only; nothing to save
     }
@@ -674,13 +641,13 @@ public class KnockoutTracker
         CourseActive = false;
         _endedLatch = true;
         _startPending = false;
-        _debugMatch = false;
+        ClearDebugMatch();
         Version++; // UI refresh only; nothing to save
     }
 
     private void ResetMatch(string reason)
     {
-        bool hadData = Match.Opponents.Count > 0 || Match.Pairs.Count > 0 || Match.Totals.MatchesPlayed > 0;
+        bool hadData = Match.Opponents.Count > 0 || Match.Pairs.Count > 0 || Match.Totals.HolesPlayed > 0;
         Match = new StatsView();
         if (hadData || reason != "left the lobby") Plugin.Log.LogInfo($"Match stats reset ({reason}).");
     }
@@ -704,7 +671,8 @@ public class KnockoutTracker
                     _wasConnected = false;
                     CourseActive = false;
                     _startPending = _endedLatch = false;
-                    if (!_debugMatch) ResetMatch("left the lobby");
+                    ClearDebugMatch();
+                    ResetMatch("left the lobby");
                     Version++; // UI refresh only; nothing to save
                 }
                 return;
@@ -725,7 +693,7 @@ public class KnockoutTracker
             if (CourseActive || _endedLatch || !CourseManagerPresent()) return;
 
             CourseActive = true;
-            _debugMatch = false;
+            ClearDebugMatch();
             if (!_startPending) ResetMatch("joined a course in progress");
             _startPending = false;
             Plugin.Log.LogInfo("Course started: counting 'This match'.");
@@ -747,197 +715,8 @@ public class KnockoutTracker
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool CourseManagerPresent() => SingletonNetworkBehaviour<CourseManager>.HasInstance;
 
-    // ---------------------------------------------------------------- debug: sample lobby (Ctrl+F7)
-
-    public enum SampleKind
-    {
-        /// <summary>Ctrl+F7: a typical lobby, cycling 3 -> 6 -> 8 players (incl. you), mostly 0-15 KOs per pair.</summary>
-        Small,
-        /// <summary>Ctrl+Shift+F7: 5 fake players, ~100-9999 per pair, plus big Rivals-only opponents.</summary>
-        Large,
-        /// <summary>Ctrl+Alt+F7: 15 fake players (16 with you), a mix of small and large numbers.</summary>
-        Full,
-    }
-
-    private static readonly string[] SampleNames = { "DebugAlice", "DebugBob", "DebugCara", "DebugDan", "DebugEve" };
-
-    /// <summary>Ctrl+F7 lobby sizes including you, used in turn.</summary>
-    private static readonly int[] TypicalSampleSizes = { 3, 6, 8 };
-    private int _typicalSampleIndex;
-
-    private static readonly string[] FullSampleNames =
-    {
-        "DebugAlice", "DebugBob", "DebugCara", "DebugDan", "DebugEve", "DebugFinn", "DebugGwen", "DebugHugo",
-        "DebugIvy", "DebugJonas", "DebugKiki", "DebugLeopoldTheMagnificent", "DebugMia", "DebugNoor", "DebugOtto",
-    };
-
-    /// <summary>Debug: the last sample used big numbers (the scoreboard's own row previews 1234 / 567).</summary>
-    public bool DebugLargeNumbers { get; private set; }
-
-    private static readonly (string Name, int Dealt, int Received, int ElimDealt, int ElimReceived, int Holes, int Matches)[] LargeRivals =
-    {
-        ("DebugCloseCall", 103, 99, 12, 9, 212, 24),         // close and established: should win "Closest rivalry"
-        ("DebugPunchingBag", 2468, 12, 731, 0, 1530, 170),   // lopsided, you dominate
-        ("DebugBully", 37, 1890, 4, 1024, 999, 111),         // lopsided, they dominate
-        ("DebugMarathon", 9876, 9512, 2345, 2290, 9999, 1111),
-    };
-
-    /// <summary>
-    /// Debug only: fake players "in the lobby" plus you, random KOs/eliminations between everyone and holes/matches
-    /// together, added to Session and All time; Match is replaced (pressing again re-randomises it).
-    /// </summary>
-    public void InjectSampleLobby(SampleKind kind = SampleKind.Small)
-    {
-        var rnd = new System.Random();
-        bool large = kind == SampleKind.Large;
-        DebugLargeNumbers = kind != SampleKind.Small;
-        int Big() => Math.Min(9999, (int)Math.Round(Math.Pow(10.0, 2.0 + rnd.NextDouble() * 2.0))); // ~100-9999, log-spread
-        int Small() => rnd.NextDouble() < 0.3 ? 0 : rnd.Next(1, rnd.NextDouble() < 0.25 ? 8 : 4);
-
-        string[] names;
-        string sizeNote = "";
-        if (kind == SampleKind.Full) names = FullSampleNames;
-        else if (kind == SampleKind.Large) names = SampleNames;
-        else
-        {
-            int size = TypicalSampleSizes[_typicalSampleIndex];
-            _typicalSampleIndex = (_typicalSampleIndex + 1) % TypicalSampleSizes.Length;
-            names = new string[size - 1];
-            Array.Copy(FullSampleNames, names, size - 1);
-            sizeNote = $"; next Ctrl+F7: {TypicalSampleSizes[_typicalSampleIndex]} players";
-        }
-        // Typical lobby: mostly 1-8, sometimes 9-15, a quarter 0.
-        int Typical() => rnd.NextDouble() < 0.25 ? 0 : rnd.NextDouble() < 0.85 ? rnd.Next(1, 9) : rnd.Next(9, 16);
-        DebugLobby.Clear();
-        var players = new ResolvedPlayer?[names.Length + 1]; // [0] = you
-        for (int i = 0; i < names.Length; i++)
-        {
-            var p = DebugOpponent(names[i]);
-            DebugLobby.Add(p);
-            players[i + 1] = p;
-        }
-
-        int n = players.Length;
-        var hot = new HashSet<(int, int)>();
-        while (hot.Count < (kind == SampleKind.Full ? 4 : n <= 3 ? 1 : 2))
-        {
-            int a = rnd.Next(n), b = rnd.Next(n);
-            if (a == b) continue;
-            hot.Add((Math.Min(a, b), Math.Max(a, b)));
-        }
-
-        var kos = new int[n, n];
-        var elims = new int[n, n];
-        int totalKos = 0, totalElims = 0;
-        for (int a = 0; a < n; a++)
-        {
-            for (int v = 0; v < n; v++)
-            {
-                if (a == v) continue;
-                bool isHot = hot.Contains((Math.Min(a, v), Math.Max(a, v)));
-                int k, e;
-                if (kind == SampleKind.Large || (kind == SampleKind.Full && rnd.NextDouble() < 0.35))
-                {
-                    k = isHot ? rnd.Next(5000, 10000) : (rnd.NextDouble() < 0.1 ? 0 : Big());
-                    e = rnd.NextDouble() < 0.6 ? Big() / (rnd.NextDouble() < 0.5 ? 1 : 10) : 0;
-                }
-                else if (kind == SampleKind.Small)
-                {
-                    k = isHot ? rnd.Next(9, 16) : Typical();
-                    e = rnd.NextDouble() < 0.4 ? rnd.Next(1, 5) : 0;
-                }
-                else
-                {
-                    k = isHot ? rnd.Next(5, 10) : Small();
-                    e = rnd.NextDouble() < 0.35 ? rnd.Next(1, 4) : 0;
-                }
-                kos[a, v] = k;
-                elims[a, v] = e;
-                totalKos += k;
-                totalElims += e;
-            }
-        }
-        int holes = kind == SampleKind.Small ? rnd.Next(5, 19) : rnd.Next(1000, 10000);
-        int matches = Math.Max(1, holes / 9);
-        var holesTogether = new int[n];
-        var matchesTogether = new int[n];
-        for (int i = 1; i < n; i++)
-        {
-            // Some joined later than you: never more than you played.
-            holesTogether[i] = rnd.NextDouble() < 0.5 ? holes : rnd.Next(1, holes + 1);
-            matchesTogether[i] = Math.Min(matches, Math.Max(1, holesTogether[i] / 9));
-        }
-
-        void Fill(StatsView view)
-        {
-            view.Totals.MatchesPlayed += holes;
-            for (int i = 1; i < n; i++)
-            {
-                var o = view.GetOpponent(players[i]!.Value);
-                o.HolesTogether += holesTogether[i];
-                o.MatchesTogether += matchesTogether[i];
-            }
-            if (large)
-            {
-                view.Totals.SelfKnockouts += 1234;
-                view.Totals.SelfEliminations += 567;
-                view.Totals.MatchesPlayed += 9999; // covers the Rivals-only opponents' holes together
-                foreach (var (name, dealt, received, elimDealt, elimReceived, h, m) in LargeRivals)
-                {
-                    var o = view.GetOpponent(DebugOpponent(name)); // Rivals only: not in the sample lobby
-                    o.KnockedOutByMe += dealt;
-                    o.KnockedMeOut += received;
-                    o.EliminatedByMe += elimDealt;
-                    o.EliminatedMe += elimReceived;
-                    o.HolesTogether += h;
-                    o.MatchesTogether += m;
-                    view.Totals.KnockoutsDealt += dealt;
-                    view.Totals.KnockoutsReceived += received;
-                    view.Totals.EliminationsDealt += elimDealt;
-                    view.Totals.EliminationsReceived += elimReceived;
-                }
-            }
-            for (int a = 0; a < n; a++)
-            {
-                for (int v = 0; v < n; v++)
-                {
-                    if (a == v || kos[a, v] + elims[a, v] == 0) continue;
-                    if (a == 0)
-                    {
-                        var o = view.GetOpponent(players[v]!.Value);
-                        o.KnockedOutByMe += kos[a, v];
-                        o.EliminatedByMe += elims[a, v];
-                        view.Totals.KnockoutsDealt += kos[a, v];
-                        view.Totals.EliminationsDealt += elims[a, v];
-                    }
-                    else if (v == 0)
-                    {
-                        var o = view.GetOpponent(players[a]!.Value);
-                        o.KnockedMeOut += kos[a, v];
-                        o.EliminatedMe += elims[a, v];
-                        view.Totals.KnockoutsReceived += kos[a, v];
-                        view.Totals.EliminationsReceived += elims[a, v];
-                    }
-                    else
-                    {
-                        var p = view.GetPair(players[a]!.Value, players[v]!.Value);
-                        p.Knockouts += kos[a, v];
-                        p.Eliminations += elims[a, v];
-                    }
-                }
-            }
-        }
-
-        Match = new StatsView();
-        _debugMatch = true;
-        Fill(Match);
-        Fill(Session);
-        Fill(AllTime);
-        MarkDirty();
-        string extra = large ? " + Rivals " + string.Join(", ", Array.ConvertAll(LargeRivals, r => $"{r.Name} {r.Dealt}-{r.Received}")) : "";
-        Plugin.Log.LogInfo($"[DEBUG] Sample lobby ({kind}, {n} players incl. you{extra}): {totalKos} KOs, {totalElims} elims, " +
-                           $"{holes} holes / {matches} matches (Match replaced, Session/All time added{sizeNote}). 'This match' enabled until a real course starts/ends.");
-    }
+    /// <summary>Debug build: ends the sample "This match" from Ctrl+F7 (see DebugTools.cs). Removed in Release.</summary>
+    partial void ClearDebugMatch();
 
     private void MarkDirty()
     {
@@ -1004,26 +783,16 @@ public class KnockoutTracker
             _localFileAtLoad = File.Exists(SavePath);
             if (!_localFileAtLoad) return;
 
-            var loaded = ParseStats(File.ReadAllText(SavePath), out int version, out string? error, out _);
+            var loaded = ParseStats(File.ReadAllText(SavePath), out string? error, out _);
             if (loaded == null)
             {
                 BackUpAndStartFresh(error ?? "stats file could not be read");
                 return;
             }
 
-            if (version < PersistedStats.CurrentSchemaVersion)
-            {
-                // 1 -> 2 -> 3: purely additive (Pairs + Names start empty; HolesTogether / MatchesTogether start at 0;
-                // personal Totals/Opponents/aliases kept as-is).
-                // Keep a copy of the old file, then write the upgraded file right away.
-                var backup = BackupLocal($"before upgrading it from schema {version}");
-                Plugin.Log.LogInfo($"Migrated stats file from schema {version} to {PersistedStats.CurrentSchemaVersion} " +
-                                   $"(existing stats kept; {(version < 2 ? "lobby-wide pairs start empty, " : "")}holes/matches together start at 0). " +
-                                   (backup != null ? $"Backup: {backup}" : "No backup could be made; upgrading anyway."));
-                _dirty = true; // saved on the next Tick
-            }
             AllTime = loaded;
             _localSavedUtc = loaded.LastSavedUtc.ToUniversalTime();
+            _localTrimmed = loaded.Trimmed;
 
             Plugin.Log.LogInfo($"Loaded all-time stats: {AllTime.Opponents.Count} opponents, " +
                                $"{AllTime.Totals.KnockoutsDealt} KOs dealt / {AllTime.Totals.KnockoutsReceived} received, " +
@@ -1042,11 +811,11 @@ public class KnockoutTracker
 
     /// <summary>
     /// Parse a stats file (local or cloud). Returns null with <paramref name="error"/> set if it is unusable;
-    /// <paramref name="tooNew"/> = written by a newer plugin (schema above ours). Older schemas are upgraded in memory.
+    /// <paramref name="tooNew"/> = written by a newer plugin (schema above ours). Older schemas load as they are (every
+    /// later field is additive and starts empty).
     /// </summary>
-    private static PersistedStats? ParseStats(string text, out int version, out string? error, out bool tooNew)
+    private static PersistedStats? ParseStats(string text, out string? error, out bool tooNew)
     {
-        version = 0;
         error = null;
         tooNew = false;
         JObject root;
@@ -1066,7 +835,7 @@ public class KnockoutTracker
             error = "stats file has no SchemaVersion (unknown or pre-release format)";
             return null;
         }
-        version = v.Value;
+        int version = v.Value;
         if (version > PersistedStats.CurrentSchemaVersion)
         {
             tooNew = true;
@@ -1122,7 +891,7 @@ public class KnockoutTracker
                 return;
             }
 
-            var cloudStats = ParseStats(text, out _, out string? error, out bool tooNew);
+            var cloudStats = ParseStats(text, out string? error, out bool tooNew);
             if (cloudStats == null)
             {
                 if (tooNew)
@@ -1145,7 +914,17 @@ public class KnockoutTracker
             }
 
             var cloudUtc = cloudStats.LastSavedUtc.ToUniversalTime();
-            if (cloudUtc > _localSavedUtc)
+            if (cloudUtc > _localSavedUtc && cloudStats.Trimmed && _localFileAtLoad && !_localTrimmed)
+            {
+                // Newer, but cut down to fit the cloud budget: the complete local file wins. (Merging would double-count
+                // everything both copies share.) The cloud copy is kept as a local backup, then replaced.
+                var saved = WriteBackup(text, "the trimmed Steam Cloud copy, before replacing it with the complete local stats");
+                Plugin.Log.LogWarning($"Steam Cloud: the cloud copy is newer (saved {cloudUtc:yyyy-MM-dd HH:mm:ss} UTC) but trimmed to fit the " +
+                                      "cloud budget, so the complete local stats are kept and uploaded instead" +
+                                      (saved != null ? $" (the cloud copy is kept as {saved})." : "."));
+                Save();
+            }
+            else if (cloudUtc > _localSavedUtc)
             {
                 BackupLocal("before replacing it with the newer Steam Cloud copy");
 
@@ -1164,7 +943,7 @@ public class KnockoutTracker
                                    $"{AllTime.Totals.KnockoutsReceived} received" + (sessionEvents ? ", plus this session's events." : "."));
                 // Write it locally. Keep the cloud's timestamp (both copies then match) unless this session's events
                 // were added, in which case it is a new state that also goes to the cloud.
-                Save(toCloud: sessionEvents || _cloud.HasLegacy, stamp: sessionEvents);
+                Save(toCloud: sessionEvents, stamp: sessionEvents);
             }
             else if (cloudUtc < _localSavedUtc)
             {
@@ -1175,7 +954,7 @@ public class KnockoutTracker
             else
             {
                 Plugin.Log.LogInfo("Steam Cloud: the local and cloud copies match.");
-                if (_dirty || _cloud.HasLegacy) Save();
+                if (_dirty) Save();
             }
         }
         catch (Exception e)
@@ -1280,6 +1059,7 @@ public class KnockoutTracker
                 LastSavedUtc = stats.LastSavedUtc,
                 Totals = stats.Totals,
                 SteamIdByPuid = stats.SteamIdByPuid,
+                Trimmed = true,
                 Opponents = stats.Opponents.Where(kv => !droppedOpponents.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value),
                 Pairs = keptPairs,
                 Names = stats.Names.Where(kv => pairKeys.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value),
@@ -1338,7 +1118,7 @@ public class KnockoutTracker
 
     /// <summary>
     /// Copy (or move) the stats file to "&lt;file&gt;.yyyyMMdd-HHmmss.bak" before anything other than a normal save
-    /// overwrites it (cloud copy wins, schema upgrade, unreadable file), then keep only the newest
+    /// overwrites it (cloud copy wins, unreadable file), then keep only the newest
     /// <see cref="BackupsKept"/> of these. Returns the backup path, or null (no file / failed; logged).
     /// </summary>
     private string? BackupLocal(string why, bool move = false)

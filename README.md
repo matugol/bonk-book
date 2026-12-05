@@ -2,7 +2,7 @@
 
 BepInEx 5 plugin for Super Battle Golf (Unity 6000.3, Mono) that tracks knockouts and eliminations: **yours** per opponent, and **lobby-wide** between any two players. Shown in an in-game menu (**K**) drawn in the game's own style, and as a "vs You" column on the game's Tab scoreboard. All-time stats are saved locally and, optionally, in Steam Cloud.
 
-GUID: `com.matias.sbg.knockoutstats` · Version: 0.5.5
+GUID: `com.matias.sbg.knockoutstats` · Version: 0.6.0
 
 ## What is tracked
 
@@ -21,7 +21,7 @@ How a "match" is detected: prefixes on `CourseManager.UserCode_RpcInformStarting
 | Self KOs | You were knocked out with nobody credited (environment, traffic, your own ball...). |
 | Elims dealt / received | An elimination (fell off the map, water, out of bounds...) credited to you / to someone else when it was you. |
 | Self elims | You were eliminated with nobody credited. |
-| Holes played | The game calls each hole a "match"; counted once per hole when it reaches tee-off. |
+| Holes played | The game calls each hole a "match"; counted once per hole when it reaches tee-off (saved as `HolesPlayed`). |
 | Holes / matches together | Per player: +1 hole when a hole you were counted in (Holes played) ends with them in the lobby (`MatchState.Ended`, every client), +1 match when a course you were playing ends with them in the lobby (`RpcInformEndingCourse`). So holes together never exceed Holes played. |
 
 Plus a per-opponent table: *You KO'd them · They KO'd you · Net · You elim'd them · They elim'd you*.
@@ -47,23 +47,21 @@ The mod reads the same kill-feed messages the game shows every player. It is a p
 - **K** shows or hides the stats menu; **Esc** or the red X also close it. You can change the key in the config (`[General] ToggleKey`).
   - Esc while the menu is open only closes the menu: the game's pause menu does not open and an open game menu does not go back (prefixes on `PauseMenu.Pause()` and `MenuNavigation.SendExitEvent()`, which is where the game handles Esc / gamepad B).
   - The key is ignored while you are typing: game text chat open (`TextChatUi.IsOpen` / the game's `TextChat` input mode), dev console open, a uGUI text field selected (TMP or legacy `InputField`, e.g. lobby name / player report), an IMGUI text field focused (`GUIUtility.keyboardControl`), or while you are rebinding a key in the game's controls menu.
-  - At startup (once the game has loaded your key bindings, and again whenever bindings change) the plugin checks whether the toggle key is also bound to a game action, including your own rebinds, and logs a warning if it is. K is not bound by default.
-- Layout (like the Tab scoreboard): on the left a "Your Score"-style panel with your totals (KOs dealt as the big number, then KOs received, knockout ratio, eliminations dealt/received, self KOs / self elims, holes played) and the range they are for; on the right a big panel with two coloured tabs, **Lobby** and **Rivals**, and one **range switch** at its top right: *This match | This session | All time*. Each tab has its own range; the left panel (and its caption, e.g. "dealt, all time") follows the active tab's range. "This match" is greyed out when no course is being played.
+- Layout (like the Tab scoreboard): on the left a "Your Score"-style panel with your totals (KOs dealt as the big number, then KOs received, knockout ratio, eliminations dealt/received, self KOs / self elims, holes played) and the range they are for; on the right a big panel with two coloured tabs, **Lobby** and **Rivals**. Both tabs share one control row at the top of the panel: the tab's own controls on the left, the **range switch** *This match | This session | All time* on the right. Each tab has its own range; the left panel (and its caption, e.g. "dealt, all time") follows the active tab's range. "This match" is greyed out when no course is being played.
   - Default range on each open: Lobby = *This match* in a match, else *This session*; Rivals = *All time*. Once you pick one on a tab it is kept for that tab for the rest of the launch (not saved); switching tabs restores each tab's own pick. On any tab a picked *This match* shows *This session* while no match is active.
   - Default tab: Lobby on the first open after each game launch, then the last tab used.
-- **Lobby tab**: a grid of the players currently in your lobby, rows = attacker, columns = victim (avatar + full name, shrunk to fit; the grid's corner reads "attacker \ victim"), for the selected range. Your row is highlighted. The grid is centred in the tab (the panel itself is the same size as on Rivals). Every lobby uses the same maximum size, rows 75 px and cells 145 px at 1080p (`GridRowMax` / `GridCellMax` in `NativeStatsMenu`; fonts and avatars scaled to match), which up to 7 players get in full. Larger lobbies shrink rows, cells, the name column and fonts as needed, so up to 16 players fit without scrolling; rows only scroll from 17 players.
-  - Cell content switch *KOs | Elims | Both* (Both shows `k / e`; default *Both* on every launch, the choice is not saved).
+- **Lobby tab**: a grid of the players currently in your lobby, rows = attacker, columns = victim (avatar + full name, shrunk to fit; the grid's corner reads "attacker \ victim"), for the selected range. Your row is highlighted. The grid is centred in the tab (the panel itself is the same size as on Rivals). Every lobby uses the same maximum size, rows 75 px and cells 145 px at 1080p (`GridRowMax` / `GridCellMax` in `NativeStatsMenu`; fonts and avatars scaled to match), which up to 7 players get in full. Larger lobbies shrink rows, cells, the name column and fonts as needed, so up to 16 players fit without scrolling; rows only scroll from 17 players. The grid starts right under the control row.
+  - Control row, left: cell content switch *KOs | Elims | Both* (Both shows `k / e`; default *Both* on every launch, the choice is not saved), then the *Shading* button.
   - **Heatmap**: cells are shaded by their value, relative to the biggest cell in the grid (cream → orange → deep red; 0 = no fill). Cell text colour is picked from the colour actually behind it (WCAG contrast at least 4.5:1: dark text on light shades, white on dark ones); zeros and the ` / ` are the same ink blended towards the background, kept at least 3.5:1. *Shading: On/Off* button, saved as `[Window] GridShading`. Diagonal cells (a player vs. themselves) are neutral and striped.
   - Hovering a cell highlights it, its mirror cell (the same two players the other way round) and the row/column headers.
   - Not in a lobby: "Not in a lobby — see Rivals for your record against everyone".
-- **Rivals tab**: everyone you have played with in the selected range: avatar (if they are in your lobby), name, *You KO'd · KO'd you · Net (+/-, green/red) · You elim'd · Elim'd you · Holes · Matches* (holes / courses that ended with both of you in the lobby; players you only played with, without any KO or elimination, are listed too). Sorted by total interactions; click a column header to sort by it (again to reverse). A search box filters by name (while it has focus, K types instead of closing the menu).
-  - Three cards on top: **Nemesis** (most KOs on you), **Favourite victim** (most KOs by you), **Closest rivalry** (highest score = balance × volume, balance = min/max of the two KO counts, volume = total / (total + 10): 103–99 ≈ 0.92 beats 7–8 ≈ 0.53, 5–5 = 0.50 and 1–2 ≈ 0.06; ties go to the larger total; needs at least 3 KOs between you and at least one each way). A card is hidden when nothing qualifies.
+- **Rivals tab**: everyone you have played with in the selected range: avatar (if they are in your lobby), name, *You KO'd · KO'd you · Net (+/-, green/red) · You elim'd · Elim'd you · Holes · Matches* (holes / courses that ended with both of you in the lobby; players you only played with, without any KO or elimination, are listed too). Sorted by total interactions; click a column header to sort by it (again to reverse). Control row, left: a search box that filters by name (while it has focus, K types instead of closing the menu), with the player count next to it ("N players", or "N of M players" while searching).
+  - Three cards under the control row: **Nemesis** (most KOs on you), **Favourite victim** (most KOs by you), **Closest rivalry** (highest score = balance × volume, balance = min/max of the two KO counts, volume = total / (total + 10): 103–99 ≈ 0.92 beats 7–8 ≈ 0.53, 5–5 = 0.50 and 1–2 ≈ 0.06; ties go to the larger total; needs at least 3 KOs between you and at least one each way). A card is hidden when nothing qualifies.
   - Each card shows its title, then one line with the avatar, the player and, on the right, a big knockout tally *YOU–THEM* (your KOs on them in green, theirs on you in red; both colours adjusted to read on the card). Nemesis shows their number larger, Favourite victim yours, Closest rivalry both the same size. Both numbers and the dash are centred on one line through the middle of the big digits (from the font's glyph metrics, not the baseline), and that line is also the centre of the avatar and of the name's cap height.
   - Large numbers (3-4 digits) shrink to fit everywhere: grid cells (text keeps 6 px padding inside each cell and shrinks its font down to 8 pt instead; Both uses a small gap instead of full spaces around `/` for big values; 10000+ is shown as `12.3k` / `123k`), card tallies, the side panel, the Rivals columns and the scoreboard's "vs You" column (which only auto-sizes for values of 100+, so normal values look exactly as before).
 - **Resetting all-time stats:** there is no button for it. Close the game and delete the stats file (`<game>\BepInEx\config\com.matias.sbg.knockoutstats.stats.json`, see "Files"). With Steam Cloud on, the cloud copy follows: on the next start the old cloud copy is kept as a local backup and replaced by the fresh stats (see "Steam Cloud"). Keep the `.cfg` file: it remembers that this PC has synced, which is what tells a deliberate delete apart from a new PC.
-- While the menu is open, the mouse cursor is unlocked and the game is put in the same input state as its own pause menu (no camera, movement or swings; voice chat keeps working). Both are restored when the menu closes, however it closes (K, Esc, X, scene change, match end). Configurable.
+- While the menu is open, the mouse cursor is unlocked and the game is put in the same input state as its own pause menu (no camera, movement or swings; voice chat keeps working). Both are restored when the menu closes, however it closes (K, Esc, X, scene change, match end).
 - Content is rebuilt only when the stats change, you switch tab/range/sort/cells, type in the search box, a match starts/ends, or the lobby's players change (checked once per second while open).
-- The simple window has the same structure (tabs, range switch, cell switch, shading, search, cards as one line); no hover highlight there.
 
 ### How the menu gets the game's look
 
@@ -74,13 +72,13 @@ The menu is a uGUI canvas (Screen Space Overlay, sorting order 30000, 1920x1080 
 - A small **close button** from the game (a `Button` named "...close...", red X) if one is loaded.
 - Without the scoreboard (e.g. at the main menu before you've been in a lobby): the most used game font plus drawn rounded panels/pills in the same colours. Once you've been in a lobby, the copied parts stay available back in the main menu.
 - Copies are made under an inactive parent and stripped of every game script (localization, sounds, controller navigation...) before use, so they never run game logic.
-- The log shows what was used: `Native stats menu built (theme quality N/2): ...`.
-- If the menu can't be built (no game font loaded yet) or anything in it throws, it falls back to the **simple window** (logged once; for the rest of the session after an error). `[Window] Style = Simple` always uses the simple window: plain IMGUI, opaque dark, draggable, scales with the screen height (1080p = 1x) times `[Window] Scale`.
-- Clicks and the mouse wheel go through the game's EventSystem (one is created only if none exists). If they don't arrive, the menu hit-tests its own buttons and scroll areas. The KOs / Elims / Both / Shading buttons run on mouse press, by the menu's own hit test, not through the EventSystem's click (the matching click is then ignored).
+- The log shows what was used: `Stats menu built (theme quality N/2): ...`.
+- If the game's UI font is not loaded yet, K does nothing and logs `Stats menu: the game's UI font is not loaded yet; try again in a moment.`; the next press tries again. If anything in the menu throws, the error is logged once and the menu stays off for the rest of the session (stats keep being recorded, the scoreboard column keeps working).
+- Clicks and the mouse wheel go through the game's EventSystem (one is created only if none exists). Grid hover is hit-tested against the physical mouse: the game also has a virtual mouse for controllers, whose position sits at the screen centre.
 
 ### Tab scoreboard column
 
-A separate **"vs You"** column right of the knockouts column (before Ping). Each player's cell reads **`3 / 1`**: green = times **you KO'd them**, red = times **they KO'd you** (knockouts only; zeros in the normal grey; this match by default, see `[Scoreboard] Range`). Your own row is blank (in debug mode it shows a sample `3 / 1` so the column can be previewed solo).
+A separate **"vs You"** column right of the knockouts column (before Ping). Each player's cell reads **`3 / 1`**: green = times **you KO'd them**, red = times **they KO'd you** (knockouts only; zeros in the normal grey; this match by default, see `[Scoreboard] Range`). Your own row is blank (in the Debug build with the debug keys on it shows a sample `3 / 1`, so the column can be previewed solo).
 
 - The cell is a copy of the row's own knockouts cell (medal hidden), inserted right after it in the row's stats layout group (postfix on `ScoreboardEntry.PopulateWith`, once per pooled row). The stats group is widened by one column and the row's name background shrunk by the same amount, so the other columns move left by one column, Ping stays where it was and nothing overlaps.
 - The header: a new cell inserted after the knockouts icon of the header row (found by name, `Knockouts title`, else by position), holding a smaller copy of that icon with a small "vs You" label (styled like the header's "Ping" text) under it. The header row is right-aligned like the rows, so the items left of it move left by one column exactly like the row cells. After the first layout pass, the inserted cell is kept in step with the row cells.
@@ -92,35 +90,29 @@ A separate **"vs You"** column right of the knockouts column (before Ping). Each
 1. Download **BepInExPack** 5.4.23.x for Super Battle Golf (Thunderstore) and extract it into the game folder, so that `BepInEx\`, `winhttp.dll` and `doorstop_config.ini` sit next to `Super Battle Golf.exe`.
 2. Run the game once so BepInEx creates its folders, then close it.
 3. Copy `KnockoutStats.dll` to `<game>\BepInEx\plugins\KnockoutStats\`.
-4. Launch the game. `<game>\BepInEx\LogOutput.log` should contain `Hooks active: Knockout, SelfKnockout, Elimination, SelfElimination, Scoreboard, CourseStart, CourseEnd, EscPause, EscMenuBack`, `Runner created` and `KnockoutStats 0.5.5 loaded. Stats file: <path>. Toggle window with K.` After the main menu loads: `Toggle key K is not bound to any game action ...` (or a warning if it is). The first time any kill-feed hook fires you also get `First feed event received (<hook> hook).`
+4. Launch the game. `<game>\BepInEx\LogOutput.log` should contain `Hooks active: Knockout, SelfKnockout, Elimination, SelfElimination, Scoreboard, CourseStart, CourseEnd, EscPause, EscMenuBack` and `KnockoutStats 0.6.0 loaded. Stats file: <path>. Toggle window with K.`
 
-Each recorded event is logged at Info level, e.g. `KO: You -> Bob [steam:7656...]`, `Elim: Alice -> You [...]`, `Lobby KO: Alice -> Bob [steam:... -> steam:...]`. Ignored events (teammates, duplicates, driving range) and ignored toggle-key presses (with the reason, e.g. `text chat open`) are logged at Debug level.
+Each recorded event is logged at Debug level (the lines include other players' Steam IDs), e.g. `KO: You -> Bob [steam:7656...]`, `Elim: Alice -> You [...]`, `Lobby KO: Alice -> Bob [steam:... -> steam:...]`. Ignored events (teammates, duplicates, driving range) and ignored toggle-key presses (with the reason, e.g. `text chat open`) are logged at Debug level.
 
 ## Files
 
 - **Config:** `<game>\BepInEx\config\com.matias.sbg.knockoutstats.cfg`
   - `[General] ToggleKey`: default `K`. A [`UnityEngine.InputSystem.Key`](https://docs.unity3d.com/Packages/com.unity.inputsystem@1.7/api/UnityEngine.InputSystem.Key.html) name (`K`, `F8`, `F9`, ...), or `None` to disable. The game uses the new Input System, so BepInEx's `KeyboardShortcut` (legacy input) is not used.
-  - `[General] ToggleKeyMigrated`: internal. Configs from 0.1.x have `ToggleKey = F8` (the old default) saved in them. On the first start of 0.2.0, if `ToggleKey` is `F8` and this is `false`, it is changed to `K` (logged), and this is set to `true`. After that the plugin never changes `ToggleKey` again, so you can set `F8` back if you want it.
-  - `[General] FreeCursorWhileOpen`: default `true`.
-  - `[General] BlockGameInputWhileOpen`: default `true`. While the menu is open the game is in its pause-menu input mode (`InputMode.Paused`), so the camera doesn't move and clicks don't reach the game. Released when the menu closes (not if the game's own pause menu is open).
-  - `[Window] Style`: `Native` (default) or `Simple`. Native = the menu in the game's style; Simple = the plain IMGUI window (also the automatic fallback). Can be changed while the game runs.
-  - `[Window] X`, `Y`: simple window position (in unscaled units). Not used by the native menu (it is centred like the scoreboard).
   - `[Window] GridShading`: default `true`. Heatmap shading of the Lobby grid (also switchable in the menu).
-  - `[Window] Scale`: default `1.0` (0.5 - 3). Simple window: multiplier on top of the automatic screen-height scaling. Native menu: size multiplier, clamped to 0.5 - 1.5 (it already scales with the screen).
   - `[Scoreboard] Enabled`: default `true`. Adds the "vs You" column to the Tab scoreboard. Read at startup.
-  - `[Scoreboard] Range`: `Match` (default), `Session` or `AllTime`: which stats the column shows. Match = the current course (kept on the driving range afterwards until the next course).
-  - `[Scoreboard] RangeMigrated`: internal. Configs from before 0.4.0 have `Range = Session` (the old default) saved; on the first start of 0.4.0 that is changed to `Match` once (logged). After that an explicitly chosen `Session` is left alone.
-  - `[Storage] SteamCloud`: default `true`. Also keep the stats in Steam Cloud (see "Steam Cloud" below). Read at startup. Always off in debug mode.
+  - `[Scoreboard] Range`: `Match` (default), `Session` or `AllTime`: which stats the column shows. Match = the current course (kept on the driving range afterwards until the next course). Can be changed while the game runs.
+  - `[Storage] SteamCloud`: default `true`. Also keep the stats in Steam Cloud (see "Steam Cloud" below). Read at startup. Off while the Debug build's debug keys are on.
   - `[Storage] CloudSyncedHere`: internal, set automatically after the first Steam Cloud sync on this PC. While it is `true`, a missing stats file counts as a reset (see "Steam Cloud").
-  - `[Debug] EnableDebugKeys`: default `false`. See "Testing / debug mode".
+  - `[Debug] EnableDebugKeys`: only registered by the Debug build, see "Debug build".
+  - While the menu is open the mouse cursor is always unlocked and the game is in its pause-menu input mode (`InputMode.Paused`), so the camera doesn't move and clicks don't reach the game; both are released when the menu closes (the input mode not if the game's own pause menu is open).
+  - Entries of older versions (`[General] ToggleKeyMigrated`, `FreeCursorWhileOpen`, `BlockGameInputWhileOpen`, `[Window] X`, `Y`, `Style`, `Scale`, `[Scoreboard] RangeMigrated`) are no longer used; BepInEx keeps them in the file, you can delete them.
 - **Stats:** `<game>\BepInEx\config\com.matias.sbg.knockoutstats.stats.json` (all-time only)
-  - JSON with `SchemaVersion` (3), `Totals`, `Opponents` (your stats per opponent incl. `HolesTogether` / `MatchesTogether`, keyed by `steam:<SteamID64>`, `eos:<EOS product user id>` or `name:<display name>`), `Pairs` (lobby-wide: `Attacker`, `Victim` keys, `Knockouts`, `Eliminations`; events involving you are not in here, they are in `Opponents`), `Names` (last known name per key used in `Pairs`) and `SteamIdByPuid` (aliases used to merge entries, applied to `Opponents` and `Pairs`).
-  - **Upgrade from schema 2 (0.2.0-0.4.6):** read as-is, `HolesTogether` / `MatchesTogether` start at 0, re-saved as schema 3 a few seconds later (the old file is backed up first).
-  - **Upgrade from 0.1.x (schema 1):** read as-is (nothing is lost), `Pairs` / `Names` start empty and holes / matches together at 0, re-saved as schema 3 a few seconds later (backed up first). Lobby-wide stats only exist from the upgrade on; the Lobby tab's rows/columns for **you** already include your older personal stats.
+  - JSON with `SchemaVersion` (3), `Totals` (incl. `HolesPlayed`), `Opponents` (your stats per opponent incl. `HolesTogether` / `MatchesTogether`, keyed by `steam:<SteamID64>`, `eos:<EOS product user id>` or `name:<display name>`), `Pairs` (lobby-wide: `Attacker`, `Victim` keys, `Knockouts`, `Eliminations`; events involving you are not in here, they are in `Opponents`), `Names` (last known name per key used in `Pairs`), `SteamIdByPuid` (aliases used to merge entries, applied to `Opponents` and `Pairs`) and, only on a copy restored from a trimmed Steam Cloud copy, `"Trimmed": true`.
+  - Files from older schemas load as they are (every later field is additive and starts empty). Before 0.6.0 the holes counter was saved as `MatchesPlayed`; such a file still loads, that one count starts again at 0.
   - Saved at most every 5 s while something changed, at the end of each hole, and when the game quits. The save writes a temporary file and then replaces the old one.
   - If the file is corrupt or in an unknown format, it is moved to a backup (see below) and a fresh one is started (a warning is logged).
   - `LastSavedUtc` is the save timestamp used to pick the newer of the local and cloud copies.
-- **Backups:** before anything other than a normal save overwrites the stats file (the Steam Cloud copy wins, a schema upgrade, an unreadable file), it is copied (an unreadable file is moved) to `<stats file>.<yyyyMMdd-HHmmss>.bak`, e.g. `com.matias.sbg.knockoutstats.stats.json.20261204-182233.bak`. The newest 5 are kept; older ones of this pattern are deleted (other `.bak` files, e.g. from older versions, are left alone). When a deleted stats file replaces the cloud copy (a reset), the old cloud copy is written to a backup with the same naming. Each backup is logged at Info level: `Backed up ... : <path>`. In debug mode the same happens for the debug stats file.
+- **Backups:** before anything other than a normal save overwrites the stats file (the Steam Cloud copy wins, an unreadable file), it is copied (an unreadable file is moved) to `<stats file>.<yyyyMMdd-HHmmss>.bak`, e.g. `com.matias.sbg.knockoutstats.stats.json.20261204-182233.bak`. The newest 5 are kept; older ones of this pattern are deleted (other `.bak` files, e.g. from older versions, are left alone). When the local stats replace the cloud copy after a reset or because the cloud copy was trimmed (see "Steam Cloud"), the old cloud copy is written to a backup with the same naming. Each backup is logged at Info level: `Backed up ... : <path>`. With the Debug build's debug keys on, the same happens for the debug stats file.
 
 ### Steam Cloud
 
@@ -129,22 +121,28 @@ With `[Storage] SteamCloud = true` (default) the stats are also stored through t
 - **Startup:** the log shows `Steam Cloud: enabled (waiting for Steam ...)` or `Steam Cloud: disabled (<reason>)`. The game starts Steam itself; once Steam is up, `Steam Cloud: available (quota: N KB free of M KB)` or `Steam Cloud: unavailable (<reason>)` (Steam not running, Steam Cloud off for your account or for the game, ...).
 - **Sync once on start:** the local file (as it was loaded) and the cloud copy are compared by `LastSavedUtc`. The newer one wins:
   - Cloud newer: it is used and written to the local file (the old local file is backed up first, see "Backups"). Anything recorded in this launch before Steam came up is added on top.
+  - Cloud newer but **trimmed** (see "Size guard"; marked `"Trimmed": true`) while the local file is complete: the complete local stats win and are uploaded; the cloud copy is kept as a local backup (logged as a warning). A trimmed copy is only ever restored onto a PC without a stats file, and the stats restored that way stay marked as trimmed.
   - Local newer, or no cloud copy yet: the local stats are uploaded.
   - Neither exists: a fresh start; the first save creates both.
   - **No local file, but this PC has synced before** (`[Storage] CloudSyncedHere = true`): you deleted the stats file to reset them. The cloud copy is saved as a local backup and replaced by the fresh stats. On a PC that never synced (a new PC, or the `.cfg` was deleted too) the cloud copy is restored instead.
   - A cloud copy written by a newer KnockoutStats (higher schema) is left untouched and the cloud is not used in that launch.
 - **Saving:** every regular save (at most every 5 s while something changed) also writes the cloud copy, at most once per 5 s; a write held back by that limit is done on quit. Nothing is written to the cloud before the start-up sync.
-- **Size guard:** the game's whole cloud quota is 1 MB, shared with its own saves. Our file is never larger than 256 KB, and is never written if that would leave less than 256 KB free for the game. If the stats don't fit, a **trimmed cloud copy** is synced (logged once): lobby pairs between other players go first (smallest, then oldest), then the opponents with the fewest interactions. Totals and aliases are always kept, and the local file stays complete. If not even that fits, nothing is written (logged once).
-- **From 0.5.0:** 0.5.0 stored plain `KnockoutStats.json`. It is read once (if there is no `.gz` yet) and deleted after the first successful `.gz` write; only that file of ours is ever deleted.
+- **Size guard:** the game's whole cloud quota is 1 MB, shared with its own saves. Our file is never larger than 256 KB, and is never written if that would leave less than 256 KB free for the game. If the stats don't fit, a **trimmed cloud copy** (`"Trimmed": true`) is synced (logged once): lobby pairs between other players go first (smallest, then oldest), then the opponents with the fewest interactions. Totals and aliases are always kept, and the local file stays complete. If not even that fits, nothing is written (logged once).
 - **Failures** (Steam not initialised, cloud disabled, low quota, failed write) are logged once; the stats keep being saved locally. Nothing blocks the game. A cloud copy that exists but cannot be read is left untouched and the cloud is not used in that launch.
-- **Debug mode never touches the cloud** (the debug stats file stays local).
+- **The Debug build with the debug keys on never touches the cloud** (the debug stats file stays local).
 - **To check it:** after the first save of each launch the log shows `Steam Cloud: saved 'KnockoutStats.json.gz': <n> bytes compressed (<m> bytes of JSON)`, and `KnockoutStats.json.gz` appears in `Steam\userdata\<your id>\4069520\remote\` (Steam uploads it when the game closes, like the game's own saves).
 
-## Testing / debug mode
+## Debug build
 
-For checking the bookkeeping and the window in a solo game (no second player needed):
+The release DLL contains no debug code. For checking the bookkeeping and the menu in a solo game (no second player needed), build the Debug configuration, same game references and `GameDir` as the release build:
 
-1. Set `[Debug] EnableDebugKeys = true` in the config and start the game. The log shows `DEBUG MODE: using <...>\com.matias.sbg.knockoutstats.stats.debug.json`; the menu footer (or the simple window's title) shows `[DEBUG MODE]`, and your own scoreboard row shows a sample `3 / 1` in the "vs You" column.
+```powershell
+dotnet build -c Debug
+```
+
+Output: `bin\Debug\netstandard2.1\KnockoutStats.dll` (install it instead of the release DLL). All debug-only code lives in `src/DebugTools.cs` (inside `#if DEBUG`).
+
+1. The Debug build adds `[Debug] EnableDebugKeys` (default `false`) to the config. Set it to `true` and start the game. The log shows `DEBUG KEYS ON: using <...>\com.matias.sbg.knockoutstats.stats.debug.json`; the menu footer shows `[DEBUG MODE]`, and your own scoreboard row shows a sample `3 / 1` in the "vs You" column.
 2. Hold **Ctrl** and press:
 
 | Keys | Injected event |
@@ -159,15 +157,13 @@ For checking the bookkeeping and the window in a solo game (no second player nee
 | Ctrl+F7 | Typical sample lobby, cycling **3 → 6 → 8 players** (incl. you) on each press (the size is logged): DebugAlice, DebugBob, ... count as "in the lobby" for the Lobby grid, and a random set of KOs (mostly 0-15 per pair, one or two hot rivalries) and some eliminations is added to Session and All time and replaces This match. "This match" becomes selectable until a real course starts/ends. Press again for new match data. |
 | Ctrl+F6 | Screenshot of the game's own frame (game UI and this menu included) to `<game>\BepInEx\KnockoutStats-screens\ss-<yyyyMMdd-HHmmss-fff>.png` (path logged). |
 
-- Fake opponents are keyed `debug:<name>`. They are never really in your lobby: after Ctrl+F7 the sample players are listed in the Lobby grid; without it, debug mode lists every `debug:` player found in the selected range (and "You" even outside a lobby).
+- Fake opponents are keyed `debug:<name>`. They are never really in your lobby: after Ctrl+F7 the sample players are listed in the Lobby grid; without it, every `debug:` player found in the selected range is listed (and "You" even outside a lobby).
 - Injected events (Ctrl+F8-F12) also count for This match while a match (or the Ctrl+F7 sample match) is active.
-- In debug mode the menu logs, once, which non-interactive graphics it made click-through (`[DEBUG] Stats menu: made N non-interactive graphic(s) click-through ...`), and the first time the Lobby tab is fully shown it logs what the EventSystem hits at the centre of the KOs / Elims / Both / Shading buttons (plus one range button for reference), the click handler of the top hit and which button the fallback click would pick (`[DEBUG] Lobby controls raycast check ...`).
-- Also in debug mode: every menu click logs `[DEBUG] Lobby control clicked: <button> (source: onClick|fallback) state before: ..., after: ...` (or `Menu button clicked`; a second report of the same click within 0.25 s logs `ignored`), each lobby rebuild logs `[DEBUG] Rebuilt lobby: mode=..., shading=...`, every menu button logs the pointer events it receives (`[DEBUG] Pointer down/up/click on ...`), a click the EventSystem did not deliver and that hits no button logs `[DEBUG] Pointer release at ...: no menu button there`, and the first click logs the cursor lock state and every pointer device (mouse, pen, touch) with its position (`[DEBUG] Pointer devices on first click ...`). Debug mode also logs where the game sees the mouse (`[DEBUG] Game mouse at ...`, at most twice a second), focus changes of the game window, and every press with the EventSystem hits, the selected object and the lobby control under it (`[DEBUG] Press seen at ...`). Outside debug mode too, more than 2 menu rebuilds in one second are logged (at most every 10 s).
-- In debug mode, Ctrl+<toggle key> does not toggle the window (so Ctrl+F8 doesn't, if you set the toggle back to F8).
-- In debug mode the first scoreboard refresh logs the row hierarchy (`[DEBUG] Scoreboard row hierarchy ...`: children, components, RectTransform sizes/anchors, layout groups, which child is the knockouts label), and the first frame the scoreboard is visible after that logs every scoreboard label outside the rows with its text and position (`[DEBUG] Scoreboard labels outside rows ...`). Use these to adjust where the "vs You" cell and header go.
-- Injected events go through the same recording code as real kill-feed events (after identity resolution): same counters, duplicate filter, 5 s save debounce and window refresh. Each is logged at Info level with a `[DEBUG]` prefix. Pressing the same combo twice within 0.25 s logs `[DEBUG] Ignored duplicate ...` and is not counted.
-- The driving-range / "local player known" checks of the real hooks are skipped for injected events, so they work anywhere, including the menu.
-- While debug mode is on, **all** stats (real events too) are read from and written to the `.debug.json` file; the normal stats file and Steam Cloud are not touched. Set it back to `false` to return to your real stats. Delete the debug file to start over.
+- Ctrl+<toggle key> does not toggle the window while the debug keys are on (so Ctrl+F8 doesn't, if you set the toggle to F8).
+- The first scoreboard refresh logs the row hierarchy (`[DEBUG] Scoreboard row hierarchy ...`: children, components, RectTransform sizes/anchors, layout groups, which child is the knockouts label), and once the header has been handled it logs every scoreboard label outside the rows with its text and position (`[DEBUG] Scoreboard labels outside rows ...`). Use these to adjust where the "vs You" cell and header go.
+- Injected events go through the same recording code as real kill-feed events (after identity resolution): same counters, duplicate filter, 5 s save debounce and menu refresh. Each key press is logged at Info level (`[DEBUG] Injecting ...`); the recorded event itself is logged at Debug level like a real one, and so is a duplicate (the same combo twice within 0.25 s is not counted).
+- The driving-range / "local player known" checks of the real hooks are skipped for injected events, so they work anywhere, including the main menu.
+- While the debug keys are on, **all** stats (real events too) are read from and written to the `.debug.json` file; the normal stats file and Steam Cloud are not touched. Set it back to `false` to return to your real stats. Delete the debug file to start over.
 
 ## Limitations
 
@@ -178,8 +174,8 @@ For checking the bookkeeping and the window in a solo game (no second player nee
 - The plugin runs its update loop and window on its own hidden `DontDestroyOnLoad` object, so it keeps working even if the game destroys BepInEx's manager object on a scene load (no need for `HideManagerGameObject`).
 - The menu can't be used with a gamepad (mouse + K/Esc only).
 - **This match** starts with the course start RPC or when you first enter a course scene. If you leave and rejoin the same course, it starts over.
-- **The native look depends on the game's UI hierarchy.** Parts that can't be found are drawn instead (see the `Native stats menu built ...` log line). A game update that changes the scoreboard may change how close the menu looks; `[Window] Style = Simple` is always available.
-- **Scoreboard column placement was designed from the free-for-all row layout** (debug dump of 0.2.0); teams mode uses the same logic but is less tested. If it looks wrong, turn on debug mode, open the scoreboard once and send the `[DEBUG] Scoreboard ...` log blocks; or set `[Scoreboard] Enabled = false`.
+- **The native look depends on the game's UI hierarchy.** Parts that can't be found are drawn instead (see the `Stats menu built ...` log line). A game update that changes the scoreboard may change how close the menu looks.
+- **Scoreboard column placement was designed from the free-for-all row layout** (debug dump of 0.2.0); teams mode uses the same logic but is less tested. If it looks wrong, run the Debug build with the debug keys on, open the scoreboard once and send the `[DEBUG] Scoreboard ...` log blocks; or set `[Scoreboard] Enabled = false`.
 
 ## Build
 
@@ -189,7 +185,7 @@ Requires the .NET SDK (8.x works) and the game installed (game DLLs are referenc
 dotnet build -c Release
 ```
 
-Output: `bin\Release\netstandard2.1\KnockoutStats.dll`
+Output: `bin\Release\netstandard2.1\KnockoutStats.dll`. For the Debug build (debug hotkeys), see "Debug build".
 
 If the game is not in the default Steam library, pass its folder:
 
@@ -201,8 +197,9 @@ NuGet packages (BepInEx.Core, HarmonyX, BepInEx.PluginInfoProps, BepInEx.Assembl
 
 Source layout:
 
-- `src/Plugin.cs` = config and startup; `src/Runner.cs` = the hidden update object (toggle key, debug keys, game-input block while the menu is open, saving on quit); `src/InputGuard.cs` = when the toggle key is ignored (typing) and whether it collides with a game binding.
+- `src/Plugin.cs` = config and startup; `src/Runner.cs` = the hidden update object (toggle key, cursor and game-input block while the menu is open, saving on quit); `src/InputGuard.cs` = when the toggle key is ignored (typing).
 - `src/KnockoutTracker.cs` = recording, ranges, persistence and backups; `src/SteamCloud.cs` = the Steam Cloud copy; `src/PlayerIdentity.cs` = player keys (Steam / EOS / name) and merging.
 - `src/Patches/InfoFeedPatches.cs` = kill-feed hooks; `src/Patches/CoursePatches.cs` = course start/end; `src/Patches/ScoreboardPatches.cs` + `src/ScoreboardColumns.cs` = the "vs You" column; `src/Patches/MenuInputPatches.cs` = Esc handling.
-- `src/StatsMenu.cs` picks native vs simple (`src/StatsWindow.cs`, IMGUI); `src/StatsModel.cs` = shared menu state and data shaping (ranges, grid cells, rivals, callouts).
+- `src/StatsMenu.cs` = opening/closing the menu (Esc handling, turning it off after an error); `src/StatsModel.cs` = menu state and data shaping (ranges, grid cells, rivals, callouts).
+- `src/DebugTools.cs` = everything only the Debug build has (debug keys, sample lobbies, scoreboard dumps), inside `#if DEBUG`.
 - `src/Ui/` = native menu (`NativeStatsMenu`), asset harvesting (`NativeTheme`), uGUI helpers (`UiKit`), grid cell text colours (`CellInk`).

@@ -36,8 +36,6 @@ internal static class PlayerIdentity
     public const string SteamPrefix = "steam:";
     public const string EosPrefix = "eos:";
     public const string NamePrefix = "name:";
-    /// <summary>Fake opponents injected by the debug hotkeys (only ever written to the debug stats file).</summary>
-    public const string DebugPrefix = "debug:";
 
     private sealed class CachedPlayer
     {

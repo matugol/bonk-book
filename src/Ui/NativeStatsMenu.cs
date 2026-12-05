@@ -22,8 +22,8 @@ namespace KnockoutStats.Ui;
 /// Content is rebuilt only when the stats change (tracker version), the tab/range/sort changes, or the lobby player
 /// list changes (checked once per second while open).
 ///
-/// Clicks and the mouse wheel normally go through the game's EventSystem. If they don't arrive (no EventSystem,
-/// module disabled...), LateTick hit-tests our buttons and scroll views itself; a 0.2 s guard prevents doubles.
+/// Clicks and the mouse wheel go through the game's EventSystem (one is created if the scene has none). Grid hover is
+/// hit-tested in LateTick against the physical mouse (see <see cref="PointerMouse"/>).
 /// </summary>
 internal sealed class NativeStatsMenu
 {
@@ -44,23 +44,26 @@ internal sealed class NativeStatsMenu
     private const float LobbyCheckSeconds = 1f;
     private const int SortingOrder = 30000;
 
+    // One control row at the top of the panel, shared by both tabs: the tab's own controls on the left (Lobby: KOs /
+    // Elims / Both + Shading; Rivals: search + player count), the range switch on the right (it applies to every tab
+    // and the side panel).
+    private const float ControlsY = 18f, ControlH = 46f, ControlsX = 36f, ControlGap = 6f;
+    private const float RangeW = 200f;
+    private static readonly float RangeX0 = RightW - 60f - 3 * RangeW - 2 * 8f;
+
     // rivals table
     private const float RivalColW = 138f;
     private static readonly float RivalColX0 = RightW - ScrollbarW - 30f - 7 * RivalColW;
-    private const float CardY = 78f, CardH = 96f, CardGap = 20f, CardTallyW = 180f, CardTallyRight = 28f;
+    private const float SearchW = 420f;
+    private const float CardY = ControlsY + ControlH + 12f, CardH = 96f, CardGap = 20f, CardTallyW = 180f, CardTallyRight = 28f;
     private const float CardRowY = 36f, CardRowH = 52f; // avatar / name / tally line under the title (centre y 62)
-    private const float SearchY = CardY + CardH + 12f, SearchW = 420f;
-    private const float RivalsHeaderY = SearchY + 52f, RivalsHeaderH = 40f;
+    private const float RivalsHeaderY = CardY + CardH + 12f, RivalsHeaderH = 40f;
     private const float RivalsY = RivalsHeaderY + RivalsHeaderH;
 
-    // shared range switch (top right of the panel, applies to every tab and the side panel)
-    private const float RangeY = 18f, RangeW = 200f;
-    private static readonly float RangeX0 = RightW - 60f - 3 * RangeW - 2 * 8f;
-
-    // lobby grid: sized to the lobby (2-16 players) and centred in the space below the controls
-    private const float ControlsY = 76f, CellModeW = 110f, ShadingW = 200f;
+    // lobby grid: sized to the lobby (2-16 players) and centred in the space below the control row
+    private const float CellModeW = 110f, ShadingW = 200f;
     private const float MatrixNameW = 300f;
-    private const float MatrixHeaderY = 124f, MatrixHeaderH = 78f;
+    private const float MatrixHeaderY = ControlsY + ControlH + 8f, MatrixHeaderH = 78f;
     private const float MatrixY = MatrixHeaderY + MatrixHeaderH;
     private const float MatrixBottom = PanelH - FooterH - 8f;
     private const float MatrixRowsMaxH = MatrixBottom - MatrixY;
@@ -78,16 +81,11 @@ internal sealed class NativeStatsMenu
     private static readonly string[] TabNames = { "Lobby", "Rivals" };
     private static readonly int[] TabOrder = { StatsModel.TabLobby, StatsModel.TabRivals };
     private static readonly string[] TabJunkNames = { "dot", "badge", "notif", "pin", "new", "alert", "unread", "count", "bubble" };
-    private static bool _tabJunkLogged;
-
-    internal static int EventScrollFrame = -1;
 
     private readonly Transform _host;
-    private readonly ConfigEntry<float> _scale;
     private readonly ConfigEntry<bool> _gridShading;
 
     private NativeTheme _theme = null!;
-    private int _builtQuality = -1;
     private int _builtScore = -1;
     private bool _harvestedWithScene;
     private GameObject? _root;
@@ -99,34 +97,16 @@ internal sealed class NativeStatsMenu
     private bool _visible;
     private float _anim;
 
-    // state (tab, range, sort, cell mode and search live in StatsModel, shared with the simple window)
+    // state (tab, range, sort, cell mode and search live in StatsModel)
     private bool _dirty = true;
     private int _shownVersion = -1;
     private bool _shownInMatch;
     private float _lobbyCheckAt;
     private string _lobbySignature = "";
 
-    // click/scroll bookkeeping
-    private readonly List<(RectTransform Rect, Button Button, Action Action)> _buttons = new();
+    // controls that keep catching the pointer (see StripRaycasts)
+    private readonly List<Button> _buttons = new();
     private readonly List<ScrollRect> _scrolls = new();
-    private int _eventClickFrame = -1;
-    private Button? _lastClicked;
-    private float _lastClickTime;
-    private bool _mouseWasDown;
-    private bool _pointerLogged;
-    private Vector2 _pressPos;
-    private Button? _pressHandled;     // lobby control already run on press; swallow its onClick/fallback
-    private float _pressHandledTime;
-    private Vector2 _loggedMousePos = new(-1f, -1f);
-    private float _mouseLogAt;
-    private bool _loggedFocus = true;
-    private readonly List<GameObject> _lobbyControls = new();
-    private float _refreshWindowStart;
-    private int _refreshCount;
-    private float _refreshRateLoggedAt = -100f;
-    private int _raycastDumpFrame = -1;
-    private bool _raycastDumped;
-    private bool _stripLogged;
     private readonly HashSet<Graphic> _keepRaycast = new();
 
     // widgets
@@ -149,7 +129,6 @@ internal sealed class NativeStatsMenu
 
     private readonly List<Tab> _tabs = new();
 
-    private TMP_Text _panelTitle = null!;
     private readonly List<(Image Bg, TMP_Text Label)> _rangeButtons = new();
 
     private sealed class Card
@@ -194,10 +173,9 @@ internal sealed class NativeStatsMenu
     private readonly Dictionary<string, Sprite?> _iconByKey = new();
     private bool _lobbyBroken;
 
-    public NativeStatsMenu(Transform host, ConfigEntry<float> scale, ConfigEntry<bool> gridShading)
+    public NativeStatsMenu(Transform host, ConfigEntry<bool> gridShading)
     {
         _host = host;
-        _scale = scale;
         _gridShading = gridShading;
     }
 
@@ -257,7 +235,7 @@ internal sealed class NativeStatsMenu
         if (theme.Font == null)
         {
             if (_root != null) return true; // keep the existing (fallback) build
-            Plugin.Log.LogInfo("Native stats menu: no game font found yet; using the simple window for now. " + string.Join("; ", theme.Notes));
+            Plugin.Log.LogInfo("Stats menu: the game's UI font is not loaded yet; try again in a moment. " + string.Join("; ", theme.Notes));
             return false;
         }
 
@@ -273,9 +251,8 @@ internal sealed class NativeStatsMenu
             throw;
         }
         bool rebuilt = _builtScore >= 0;
-        _builtQuality = theme.Quality;
         _builtScore = theme.Score;
-        Plugin.Log.LogInfo($"Native stats menu {(rebuilt ? "rebuilt" : "built")} (theme quality {theme.Quality}/2, " +
+        Plugin.Log.LogInfo($"Stats menu {(rebuilt ? "rebuilt" : "built")} (theme quality {theme.Quality}/2, " +
                            $"completeness {theme.Score}/{NativeTheme.MaxScore}): {string.Join("; ", theme.Notes)}");
         return true;
     }
@@ -345,98 +322,17 @@ internal sealed class NativeStatsMenu
         if (_dirty || Plugin.Tracker.Version != _shownVersion) Refresh();
     }
 
-    /// <summary>Fallback input, after the EventSystem had its chance this frame (Runner.LateUpdate).</summary>
+    /// <summary>Grid hover (Runner.LateUpdate).</summary>
     public void LateTick()
     {
+        if (_root == null || !_visible || _anim < 0.5f) return;
         var mouse = PointerMouse();
-        var (pressing, pressedNow, releasedNow) = PointerButtons();
-        if (_root == null || !_visible || _anim < 0.5f || mouse == null)
-        {
-            _mouseWasDown = pressing != null;
-            return;
-        }
-        Vector2 pos = mouse.position.ReadValue();
-        UpdateHover(pos);
-        if (Plugin.DebugMode && !_raycastDumped) MaybeDumpRaycasts();
-
-        // Press/release of any pointer device (mouse, pen, touch): the held state plus the per-frame flags, so a
-        // press and release inside one input update (fast or injected clicks) is still seen.
-        bool down = pressing != null;
-        bool pressed = (down && !_mouseWasDown) || pressedNow != null;
-        bool released = (!down && _mouseWasDown) || releasedNow != null;
-        _mouseWasDown = down;
-        var source = pressing ?? pressedNow ?? releasedNow;
-        if (source != null) _pressPos = source.position.ReadValue();
-        if (pressed && Plugin.DebugMode && !_pointerLogged)
-        {
-            _pointerLogged = true;
-            LogPointerDevices(mouse, source);
-        }
-        if (Plugin.DebugMode) LogMouseTrail(pos);
-        if (pressed && Plugin.DebugMode) LogPress(_pressPos);
-
-        // Lobby controls run on press, by our own hit test, independent of EventSystem routing. The matching
-        // onClick / release fallback is then swallowed (see Click).
-        if (pressed)
-        {
-            int li = PickLobbyControl(_pressPos);
-            if (li >= 0)
-            {
-                var (_, b, a) = _buttons[li];
-                Click(b, a, fromEvents: false, direct: true);
-                _pressHandled = b;
-                _pressHandledTime = Time.unscaledTime;
-            }
-        }
-
-        // Search box fallback: a press on it that the EventSystem didn't turn into a selection.
-        if (pressed && _search != null && _search.isActiveAndEnabled &&
-            RectTransformUtility.RectangleContainsScreenPoint((RectTransform)_search.transform, pos, null))
-        {
-            var es = EventSystem.current;
-            if (es == null || es.currentSelectedGameObject != _search.gameObject)
-            {
-                if (es != null) es.SetSelectedGameObject(_search.gameObject);
-                _search.ActivateInputField();
-            }
-        }
-
-        // Button fallback: a click the EventSystem didn't deliver to one of our buttons (a same-button double
-        // delivery is dropped by Click's 0.2 s guard).
-        if (released && _pressHandled != null)
-        {
-            _pressHandled = null; // this press was a lobby control, already handled
-        }
-        else if (released && Time.frameCount - _eventClickFrame > 1)
-        {
-            int i = FallbackPick(_pressPos);
-            if (i < 0 && _pressPos != pos) i = FallbackPick(pos);
-            if (i >= 0) Click(_buttons[i].Button, _buttons[i].Action, fromEvents: false);
-            else if (Plugin.DebugMode) Plugin.Log.LogInfo($"[DEBUG] Pointer release at {_pressPos.x:F0},{_pressPos.y:F0} (mouse {pos.x:F0},{pos.y:F0}): no menu button there");
-        }
-
-        float scroll = mouse.scroll.ReadValue().y;
-        if (Mathf.Abs(scroll) > 0.01f && EventScrollFrame != Time.frameCount)
-        {
-            foreach (var sr in _scrolls)
-            {
-                if (sr == null || !sr.isActiveAndEnabled || sr.viewport == null) continue;
-                if (!RectTransformUtility.RectangleContainsScreenPoint(sr.viewport, pos, null)) continue;
-                var content = sr.content;
-                float max = Mathf.Max(0f, content.rect.height - sr.viewport.rect.height);
-                var p = content.anchoredPosition;
-                p.y = Mathf.Clamp(p.y - Mathf.Sign(scroll) * 90f, 0f, max);
-                content.anchoredPosition = p;
-                sr.StopMovement();
-                break;
-            }
-        }
+        if (mouse != null) UpdateHover(mouse.position.ReadValue());
     }
 
     /// <summary>
     /// The physical mouse that moved last. Mouse.current can be a virtual mouse device (the game has one for
-    /// controllers) whose position sits at the screen centre, which made hover stick there and the fallback click
-    /// test the wrong spot.
+    /// controllers) whose position sits at the screen centre, which made hover stick there.
     /// </summary>
     private static Mouse? PointerMouse()
     {
@@ -454,131 +350,6 @@ internal sealed class NativeStatsMenu
         return best ?? Mouse.current;
     }
 
-    /// <summary>The pointer device holding its press now, and any that went down / up during this frame.</summary>
-    private static (Pointer? Holding, Pointer? PressedThisFrame, Pointer? ReleasedThisFrame) PointerButtons()
-    {
-        Pointer? holding = null, pressed = null, released = null;
-        var devices = InputSystem.devices;
-        for (int i = 0; i < devices.Count; i++)
-        {
-            if (devices[i] is not Pointer p || !p.enabled) continue;
-            var press = p is Mouse m ? m.leftButton : p.press;
-            if (press == null) continue;
-            if (press.isPressed) holding ??= p;
-            if (press.wasPressedThisFrame) pressed ??= p;
-            if (press.wasReleasedThisFrame) released ??= p;
-        }
-        return (holding, pressed, released);
-    }
-
-    private static void LogPointerDevices(Mouse used, Pointer? clicked)
-    {
-        try
-        {
-            var sb = new StringBuilder("[DEBUG] Pointer devices on first click: cursor lock=").Append(Cursor.lockState)
-                .Append(" visible=").Append(Cursor.visible).Append(", hover from '").Append(used.name)
-                .Append("', press from '").Append(clicked != null ? clicked.name : "?").Append('\'');
-            var current = Mouse.current;
-            sb.Append(", Mouse.current='").Append(current != null ? current.name : "none").Append('\'');
-            var devices = InputSystem.devices;
-            for (int i = 0; i < devices.Count; i++)
-            {
-                if (devices[i] is not Pointer m) continue;
-                var p = m.position.ReadValue();
-                sb.Append("\n  ").Append(m.name).Append(" (").Append(m.GetType().Name).Append(") native=").Append(m.native).Append(" enabled=").Append(m.enabled)
-                    .Append(" pos=").Append(p.x.ToString("F0")).Append(',').Append(p.y.ToString("F0"))
-                    .Append(" press=").Append(m.press.isPressed).Append(" lastUpdate=").Append(m.lastUpdateTime.ToString("F2"));
-            }
-            var es = EventSystem.current;
-            if (es != null && es.currentInputModule is InputSystemUIInputModule ui && ui.point != null && ui.point.action != null)
-            {
-                var p = ui.point.action.ReadValue<Vector2>();
-                sb.Append("\n  UI module point action: ").Append(p.x.ToString("F0")).Append(',').Append(p.y.ToString("F0"))
-                    .Append(" enabled=").Append(ui.point.action.enabled);
-            }
-            Plugin.Log.LogInfo(sb.ToString());
-        }
-        catch (Exception e)
-        {
-            Plugin.Log.LogWarning($"[DEBUG] Pointer device log failed: {e.Message}");
-        }
-    }
-
-    /// <summary>Index in _buttons of the visible lobby control (KOs/Elims/Both/Shading) under the point, or -1.</summary>
-    private int PickLobbyControl(Vector2 pos)
-    {
-        if (_lobbyControls.Count == 0) return -1;
-        for (int i = _buttons.Count - 1; i >= 0; i--)
-        {
-            var (rect, button, _) = _buttons[i];
-            if (rect == null || button == null || !_lobbyControls.Contains(rect.gameObject)) continue;
-            if (!button.isActiveAndEnabled || !button.interactable) continue;
-            if (RectTransformUtility.RectangleContainsScreenPoint(rect, pos, null)) return i;
-        }
-        return -1;
-    }
-
-    /// <summary>Debug: where the game thinks the mouse is (throttled), and focus changes.</summary>
-    private void LogMouseTrail(Vector2 pos)
-    {
-        bool focused = Application.isFocused;
-        if (focused != _loggedFocus)
-        {
-            _loggedFocus = focused;
-            Plugin.Log.LogInfo($"[DEBUG] Game window focus: {(focused ? "gained" : "LOST")} (mouse {pos.x:F0},{pos.y:F0})");
-        }
-        float now = Time.unscaledTime;
-        if (now < _mouseLogAt || (pos - _loggedMousePos).sqrMagnitude < 4f) return;
-        _mouseLogAt = now + 0.5f;
-        _loggedMousePos = pos;
-        Plugin.Log.LogInfo($"[DEBUG] Game mouse at {pos.x:F0},{pos.y:F0} (top-left y {Screen.height - pos.y:F0}, screen {Screen.width}x{Screen.height}, focused={focused})");
-    }
-
-    /// <summary>Debug: every press the menu sees, with what the EventSystem hits there and the current selection.</summary>
-    private void LogPress(Vector2 pos)
-    {
-        try
-        {
-            var rootT = _root!.transform;
-            var es = EventSystem.current;
-            var sb = new StringBuilder($"[DEBUG] Press seen at {pos.x:F0},{pos.y:F0} frame {Time.frameCount}: ");
-            if (es == null) sb.Append("no EventSystem");
-            else
-            {
-                var hits = new List<RaycastResult>();
-                es.RaycastAll(new PointerEventData(es) { position = pos }, hits);
-                sb.Append(hits.Count).Append(" hit(s)");
-                for (int i = 0; i < hits.Count && i < 4; i++)
-                {
-                    var go = hits[i].gameObject;
-                    sb.Append(i == 0 ? ": " : " | ").Append(go.transform.IsChildOf(rootT) ? UiKit.RelativePath(rootT, go.transform) : "(game) " + go.name);
-                }
-                var sel = es.currentSelectedGameObject;
-                sb.Append("; selected=").Append(sel == null ? "none" : sel.name)
-                    .Append("; module=").Append(es.currentInputModule != null ? es.currentInputModule.GetType().Name + (es.currentInputModule.enabled ? "" : " (disabled)") : "none");
-            }
-            int li = PickLobbyControl(pos);
-            sb.Append("; lobby control=").Append(li < 0 ? "none" : NameOf(_buttons[li].Button));
-            Plugin.Log.LogInfo(sb.ToString());
-        }
-        catch (Exception e)
-        {
-            Plugin.Log.LogWarning($"[DEBUG] Press log failed: {e.Message}");
-        }
-    }
-
-    /// <summary>Topmost hooked button under <paramref name="pos"/> (last built wins), or -1.</summary>
-    private int FallbackPick(Vector2 pos)
-    {
-        for (int i = _buttons.Count - 1; i >= 0; i--)
-        {
-            var (rect, button, _) = _buttons[i];
-            if (button == null || !button.isActiveAndEnabled || !button.interactable) continue;
-            if (RectTransformUtility.RectangleContainsScreenPoint(rect, pos, null)) return i;
-        }
-        return -1;
-    }
-
     /// <summary>
     /// Only real controls catch the pointer: hooked buttons, the search box, scroll viewports/scrollbars and the
     /// panel backgrounds (which keep clicks away from the game). Labels, decorations and anything cloned from the
@@ -588,7 +359,7 @@ internal sealed class NativeStatsMenu
     {
         if (_root == null) return;
         _keepRaycast.Clear();
-        foreach (var (_, button, _) in _buttons) KeepSelectable(button);
+        foreach (var button in _buttons) KeepSelectable(button);
         KeepSelectable(_search);
         foreach (var sr in _scrolls)
         {
@@ -597,26 +368,12 @@ internal sealed class NativeStatsMenu
             KeepSelectable(sr.verticalScrollbar);
         }
 
-        int stripped = 0;
-        StringBuilder? log = Plugin.DebugMode && !_stripLogged ? new StringBuilder() : null;
         foreach (var g in _root.GetComponentsInChildren<Graphic>(true))
         {
             if (g == null || !g.raycastTarget || _keepRaycast.Contains(g)) continue;
             var name = g.gameObject.name;
             if (name == "Dim" || name == "Panel" || name == "Side panel" || name == "Backdrop") continue;
             g.raycastTarget = false;
-            stripped++;
-            if (log != null && stripped <= 25)
-            {
-                var r = g.rectTransform.rect;
-                log.Append("\n  ").Append(UiKit.RelativePath(_root.transform, g.transform))
-                    .Append(" (").Append(g.GetType().Name).Append(' ').Append(r.width.ToString("F0")).Append('x').Append(r.height.ToString("F0")).Append(')');
-            }
-        }
-        if (log != null && stripped > 0)
-        {
-            _stripLogged = true;
-            Plugin.Log.LogInfo($"[DEBUG] Stats menu: made {stripped} non-interactive graphic(s) click-through (first 25):{log}");
         }
     }
 
@@ -627,118 +384,24 @@ internal sealed class NativeStatsMenu
         if (s.TryGetComponent<Graphic>(out var own)) _keepRaycast.Add(own);
     }
 
-    /// <summary>Debug: once, when the Lobby tab is first fully shown, log what the EventSystem hits at its controls.</summary>
-    private void MaybeDumpRaycasts()
-    {
-        if (StatsModel.Tab != StatsModel.TabLobby || _lobbyBody == null || !_lobbyBody.activeInHierarchy || _anim < 0.999f)
-        {
-            _raycastDumpFrame = -1;
-            return;
-        }
-        if (_raycastDumpFrame < 0) _raycastDumpFrame = Time.frameCount + 3; // let layout settle
-        if (Time.frameCount < _raycastDumpFrame) return;
-        _raycastDumped = true;
-        try
-        {
-            var rootT = _root!.transform;
-            var es = EventSystem.current;
-            var sb = new StringBuilder("[DEBUG] Lobby controls raycast check (EventSystem: ")
-                .Append(es == null ? "none" : es.name).Append(", module: ")
-                .Append(es != null && es.currentInputModule != null ? es.currentInputModule.GetType().Name : "none").Append(')');
-            var hits = new List<RaycastResult>();
-            var probes = new List<(string, RectTransform)>();
-            for (int i = 0; i < _cellButtons.Count; i++) probes.Add((StatsModel.CellModeNames[i], _cellButtons[i].Bg.rectTransform));
-            probes.Add(("Shading", _shadingBg.rectTransform));
-            if (_rangeButtons.Count > 0) probes.Add(("Range " + StatsModel.RangeNames[0] + " (reference)", _rangeButtons[0].Bg.rectTransform));
-            foreach (var (label, rt) in probes)
-            {
-                Vector2 p = RectTransformUtility.WorldToScreenPoint(null, rt.TransformPoint(rt.rect.center));
-                sb.Append("\n  ").Append(label).Append(" @ ").Append(p.x.ToString("F0")).Append(',').Append(p.y.ToString("F0")).Append(':');
-                if (es != null)
-                {
-                    hits.Clear();
-                    es.RaycastAll(new PointerEventData(es) { position = p }, hits);
-                    if (hits.Count == 0) sb.Append(" no EventSystem hits");
-                    for (int i = 0; i < hits.Count && i < 6; i++)
-                    {
-                        var go = hits[i].gameObject;
-                        sb.Append("\n    hit ").Append(i).Append(": ")
-                            .Append(go.transform.IsChildOf(rootT) ? UiKit.RelativePath(rootT, go.transform) : "(game) " + go.name)
-                            .Append(" [").Append(hits[i].module != null ? hits[i].module.GetType().Name : "?").Append(", depth ").Append(hits[i].depth).Append(']');
-                    }
-                    if (hits.Count > 0)
-                    {
-                        var handler = ExecuteEvents.GetEventHandler<IPointerClickHandler>(hits[0].gameObject);
-                        sb.Append("\n    click handler: ").Append(handler == null ? "none" : UiKit.RelativePath(rootT, handler.transform));
-                    }
-                }
-                int pick = FallbackPick(p);
-                sb.Append("\n    fallback pick: ").Append(pick < 0 ? "none" : UiKit.RelativePath(rootT, _buttons[pick].Rect));
-            }
-            Plugin.Log.LogInfo(sb.ToString());
-        }
-        catch (Exception e)
-        {
-            Plugin.Log.LogWarning($"[DEBUG] Lobby raycast check failed: {e.Message}");
-        }
-    }
-
     private void ApplyAnimation()
     {
         float e = _visible ? 1f - (1f - _anim) * (1f - _anim) : _anim * _anim;
         _group.alpha = e;
-        float s = Mathf.Clamp(_scale.Value, 0.5f, 1.5f) * Mathf.Lerp(0.96f, 1f, e);
+        float s = Mathf.Lerp(0.96f, 1f, e);
         _frame.localScale = new Vector3(s, s, 1f);
-    }
-
-    private void Click(Button button, Action action, bool fromEvents, bool direct = false)
-    {
-        if (fromEvents) _eventClickFrame = Time.frameCount;
-        float now = Time.unscaledTime;
-        string source = direct ? "press hit test" : fromEvents ? "onClick" : "fallback";
-        if (!direct && button == _pressHandled && now - _pressHandledTime < 3f)
-        {
-            if (Plugin.DebugMode) Plugin.Log.LogInfo($"[DEBUG] Click on {NameOf(button)} ({source}) ignored: already run on press");
-            if (fromEvents) _pressHandled = null;
-            return;
-        }
-        // One physical click = one action, even if both the EventSystem and the fallback report it.
-        if (button == _lastClicked && now - _lastClickTime < 0.25f) // also covers onClick + press test in one frame
-        {
-            if (Plugin.DebugMode) Plugin.Log.LogInfo($"[DEBUG] Click on {NameOf(button)} ({source}) ignored: same click already handled");
-            return;
-        }
-        _lastClicked = button;
-        _lastClickTime = now;
-        string before = Plugin.DebugMode ? ControlState() : "";
-        try { action(); }
-        catch (Exception e) { Plugin.Log.LogError($"Stats menu button failed: {e}"); }
-        if (Plugin.DebugMode)
-        {
-            bool lobby = _lobbyRoot != null && button != null && button.transform.IsChildOf(_lobbyRoot.transform);
-            Plugin.Log.LogInfo($"[DEBUG] {(lobby ? "Lobby control" : "Menu button")} clicked: {NameOf(button)} (source: {source}) " +
-                               $"state before: {before}, after: {ControlState()}");
-        }
-    }
-
-    private static string NameOf(Component? c) => c == null ? "(destroyed)" : c.gameObject.name;
-
-    private string ControlState() =>
-        $"tab={StatsModel.Tab} range={StatsModel.Range} cells={StatsModel.Cells} shading={_gridShading.Value} dirty={_dirty}";
-
-    private void SetLobbyControls(bool on)
-    {
-        foreach (var go in _lobbyControls)
-            if (go != null && go.activeSelf != on) go.SetActive(on);
     }
 
     private Button Hook(Button button, Action action)
     {
-        if (Plugin.DebugMode && button.GetComponent<PointerProbe>() == null) button.gameObject.AddComponent<PointerProbe>();
         button.onClick = new Button.ButtonClickedEvent(); // drop persistent calls of cloned game buttons
-        button.onClick.AddListener(() => Click(button, action, fromEvents: true));
+        button.onClick.AddListener(() =>
+        {
+            try { action(); }
+            catch (Exception e) { Plugin.Log.LogError($"Stats menu button failed: {e}"); }
+        });
         button.navigation = new Navigation { mode = Navigation.Mode.None };
-        _buttons.Add(((RectTransform)button.transform, button, action));
+        _buttons.Add(button);
         return button;
     }
 
@@ -754,7 +417,6 @@ internal sealed class NativeStatsMenu
         _cards.Clear();
         _rivalHeaders.Clear();
         _cellButtons.Clear();
-        _lobbyControls.Clear();
         _rowHeads.Clear();
         _colHeads.Clear();
         _cellRects.Clear();
@@ -804,7 +466,7 @@ internal sealed class NativeStatsMenu
         BuildLobby(right.rectTransform);
         BuildFooter(right.rectTransform);
         BuildCloseButton();
-        StripRaycasts();
+        StripRaycasts(); // once: rows, cells and avatars added later never catch the pointer
     }
 
     // ---- left: "Your Score"-style totals panel
@@ -1076,17 +738,14 @@ internal sealed class NativeStatsMenu
     /// <summary>
     /// The game's tab buttons can carry extras (a notification dot, etc.) that its own scripts normally hide. Keep
     /// only the selection indicator and the label (and their insides); turn off every other child, and anything named
-    /// like a dot/badge/notification. Names are logged once.
+    /// like a dot/badge/notification.
     /// </summary>
     private static void StripTabExtras(Transform tab, Transform label, Transform indicator)
     {
-        var removed = new List<string>();
         foreach (Transform child in tab)
         {
             if (child == label || child == indicator) continue;
-            if (!child.gameObject.activeSelf) continue;
-            child.gameObject.SetActive(false);
-            removed.Add(child.name);
+            if (child.gameObject.activeSelf) child.gameObject.SetActive(false);
         }
         foreach (var t in tab.GetComponentsInChildren<Transform>(false))
         {
@@ -1096,15 +755,9 @@ internal sealed class NativeStatsMenu
             {
                 if (!n.Contains(junk)) continue;
                 t.gameObject.SetActive(false);
-                removed.Add(UiKit.RelativePath(tab, t));
                 break;
             }
         }
-        if (_tabJunkLogged) return;
-        _tabJunkLogged = true;
-        Plugin.Log.LogInfo(removed.Count > 0
-            ? $"Stats menu: hid extra children of the cloned tab buttons: {string.Join(", ", removed)}."
-            : "Stats menu: cloned tab buttons have no extra children.");
     }
 
     /// <summary>Move the label so it is vertically centred in the part of the tab above the panel edge.</summary>
@@ -1164,17 +817,14 @@ internal sealed class NativeStatsMenu
         Hook(button, Close);
     }
 
-    // ---- panel top bar: tab title + the shared range switch
+    // ---- control row, right: the shared range switch (the tab's own controls are built with the tab)
 
     private void BuildTopBar(RectTransform panel)
     {
-        var t = _theme;
-        _panelTitle = UiKit.Text(panel, "Title", "", t.Title, TextAlignmentOptions.Left, 16f);
-        _panelTitle.rectTransform.At(36f, RangeY - 4f, RangeX0 - 60f, 56f);
         for (int i = 0; i < StatsModel.RangeNames.Length; i++)
         {
             var range = (StatsRange)i;
-            var b = SmallButton(panel, StatsModel.RangeNames[i], RangeX0 + i * (RangeW + 8f), RangeY, RangeW, 46f, () =>
+            var b = SmallButton(panel, StatsModel.RangeNames[i], RangeX0 + i * (RangeW + 8f), ControlsY, RangeW, ControlH, () =>
             {
                 if (StatsModel.Pick(range)) _dirty = true;
             });
@@ -1221,8 +871,9 @@ internal sealed class NativeStatsMenu
         }
 
         BuildSearch(root);
+        float countX = ControlsX + SearchW + 20f;
         _rivalsCount = UiKit.Text(root, "Count", "", t.Row.With(color: t.Muted, size: 22f, style: FontStyles.Normal), TextAlignmentOptions.Left, 12f);
-        _rivalsCount.rectTransform.At(36f + SearchW + 20f, SearchY, 500f, 44f);
+        _rivalsCount.rectTransform.At(countX, ControlsY, RangeX0 - 20f - countX, ControlH);
 
         var header = UiKit.Rect("Rivals header", root).At(0f, RivalsHeaderY, RightW - ScrollbarW, RivalsHeaderH);
         for (int i = 0; i < StatsModel.RivalColumns.Length; i++)
@@ -1253,7 +904,7 @@ internal sealed class NativeStatsMenu
     {
         var t = _theme;
         var bg = UiKit.Image(root, "Search", new SpriteStyle(UiKit.RoundedSprite, Color.white), raycast: true);
-        bg.rectTransform.At(36f, SearchY, SearchW, 44f);
+        bg.rectTransform.At(ControlsX, ControlsY, SearchW, ControlH);
         var go = bg.gameObject;
         go.SetActive(false); // configure before TMP_InputField's OnEnable
         var area = UiKit.Rect("Text Area", bg.transform).Fill(18f, 4f, 18f, 4f);
@@ -1307,28 +958,28 @@ internal sealed class NativeStatsMenu
         var body = UiKit.Rect("Body", root).Fill();
         _lobbyBody = body.gameObject;
 
-        // Cell content (KOs | Elims | Both) and shading toggle, right-aligned. Parented to the panel itself, exactly
-        // like the range buttons (buttons inside Lobby/Body never received pointer events in game); shown/hidden
-        // with the lobby body by SetLobbyControls, the lobby rebuild only restyles them.
-        float x = RightW - 60f - ShadingW;
-        var shading = SmallButton(panel, "Shading", x, ControlsY, ShadingW, 40f, () =>
+        // Control row, left: cell content (KOs | Elims | Both), then the shading toggle. Hidden with the body when not
+        // in a lobby; the lobby rebuild only restyles them.
+        float x = ControlsX;
+        for (int i = 0; i < StatsModel.CellModeNames.Length; i++)
+        {
+            var mode = (CellMode)i;
+            var b = SmallButton(body, StatsModel.CellModeNames[i], x, ControlsY, CellModeW, ControlH, () =>
+            {
+                StatsModel.Cells = mode;
+                _dirty = true;
+            });
+            _cellButtons.Add((b.Bg, b.Label));
+            x += CellModeW + ControlGap;
+        }
+        x += 24f - ControlGap;
+        var shading = SmallButton(body, "Shading", x, ControlsY, ShadingW, ControlH, () =>
         {
             _gridShading.Value = !_gridShading.Value;
             _dirty = true;
         });
         _shadingLabel = shading.Label;
         _shadingBg = shading.Bg;
-        x -= 24f + 3f * CellModeW + 2f * 6f;
-        for (int i = 0; i < StatsModel.CellModeNames.Length; i++)
-        {
-            var mode = (CellMode)i;
-            var b = SmallButton(panel, StatsModel.CellModeNames[i], x + i * (CellModeW + 6f), ControlsY, CellModeW, 40f, () =>
-            {
-                StatsModel.Cells = mode;
-                _dirty = true;
-            });
-            _cellButtons.Add((b.Bg, b.Label));
-        }
 
         // Matrix: fixed header (avatars + names), scrolling rows.
         _matrixHeader = UiKit.Rect("Matrix header", body).At(0f, MatrixHeaderY, RightW - ScrollbarW, MatrixHeaderH);
@@ -1337,10 +988,6 @@ internal sealed class NativeStatsMenu
         _matrixViewport = mViewport;
         _matrixEmpty = UiKit.Text(mViewport, "Empty", "", t.Row.With(color: t.Muted, style: FontStyles.Normal), TextAlignmentOptions.Center, 14f);
         _matrixEmpty.rectTransform.Fill(20f, 20f, 20f, 20f);
-
-        _lobbyControls.Clear();
-        foreach (var (bg, _) in _cellButtons) _lobbyControls.Add(bg.gameObject);
-        _lobbyControls.Add(_shadingBg.gameObject);
     }
 
     private (Image Bg, TMP_Text Label) SmallButton(Transform parent, string text, float x, float y, float w, float h, Action action)
@@ -1382,7 +1029,6 @@ internal sealed class NativeStatsMenu
         var vpImage = UiKit.Image(area, "Viewport", new SpriteStyle(null, new Color(1f, 1f, 1f, 0f)), raycast: true);
         viewport = vpImage.rectTransform.Fill(0f, 0f, ScrollbarW, 0f);
         vpImage.gameObject.AddComponent<RectMask2D>();
-        vpImage.gameObject.AddComponent<ScrollForwarder>().Target = sr;
 
         var content = UiKit.Rect("Content", viewport);
         content.anchorMin = new Vector2(0f, 1f);
@@ -1433,18 +1079,6 @@ internal sealed class NativeStatsMenu
     private void Refresh()
     {
         _dirty = false;
-        float rt = Time.realtimeSinceStartup;
-        if (rt - _refreshWindowStart >= 1f)
-        {
-            if (_refreshCount > 2 && rt - _refreshRateLoggedAt > 10f)
-            {
-                _refreshRateLoggedAt = rt;
-                Plugin.Log.LogInfo($"Stats menu: rebuilt {_refreshCount} times in the last second (tracker version {Plugin.Tracker.Version}, tab {StatsModel.Tab}).");
-            }
-            _refreshWindowStart = rt;
-            _refreshCount = 0;
-        }
-        _refreshCount++;
         var tracker = Plugin.Tracker;
         _shownVersion = tracker.Version;
         _shownInMatch = StatsModel.InMatch;
@@ -1458,11 +1092,9 @@ internal sealed class NativeStatsMenu
         bool lobby = StatsModel.Tab == StatsModel.TabLobby;
         _rivalsRoot.SetActive(!lobby);
         _lobbyRoot.SetActive(lobby);
-        if (!lobby) SetLobbyControls(false);
         if (lobby) RefreshLobby(view);
         else RefreshRivals(view);
         UpdateFooter();
-        StripRaycasts(); // avatars and rows were rebuilt
     }
 
     private void RefreshTabs()
@@ -1521,11 +1153,11 @@ internal sealed class NativeStatsMenu
         string[] values =
         {
             t.KnockoutsReceived.ToString(),
-            Ratio(t.KnockoutsDealt, t.KnockoutsReceived),
+            StatsModel.Ratio(t.KnockoutsDealt, t.KnockoutsReceived),
             t.EliminationsDealt.ToString(),
             t.EliminationsReceived.ToString(),
             $"{t.SelfKnockouts} / {t.SelfEliminations}",
-            t.MatchesPlayed.ToString(),
+            t.HolesPlayed.ToString(),
         };
         for (int i = 0; i < _pillValues.Count && i < values.Length; i++) _pillValues[i].text = values[i];
 
@@ -1558,10 +1190,10 @@ internal sealed class NativeStatsMenu
 
     private void UpdateFooter()
     {
-        var sb = new StringBuilder();
-        sb.Append($"Knockout Stats {MyPluginInfo.PLUGIN_VERSION}   -   {Plugin.ToggleKeyName} or Esc to close");
-        if (Plugin.DebugMode) sb.Append($"   <color={UiKit.Hex(_theme.Received)}><b>[DEBUG MODE]</b></color>");
-        _footer.text = sb.ToString();
+        _footer.text = $"Knockout Stats {MyPluginInfo.PLUGIN_VERSION}   -   {Plugin.ToggleKeyName} or Esc to close";
+#if DEBUG
+        _footer.text += DebugTools.FooterTag(_theme.Received);
+#endif
     }
 
     private string SortArrow(bool sorted, bool desc) => sorted ? " " + (desc ? Glyph('▼', "v") : Glyph('▲', "^")) : "";
@@ -1571,9 +1203,8 @@ internal sealed class NativeStatsMenu
     private void RefreshRivals(StatsView view)
     {
         var t = _theme;
-        var all = StatsModel.BuildRivals(view, applySearch: false);
-        var rows = StatsModel.Search.Trim().Length > 0 ? StatsModel.BuildRivals(view, applySearch: true) : all;
-        _panelTitle.text = $"Rivals ({all.Count})";
+        var all = StatsModel.BuildRivals(view);
+        var rows = StatsModel.FilterRivals(all);
 
         var (nemesis, victim, closest) = StatsModel.Callouts(all);
         // Tally emphasis: nemesis = their number big, favourite victim = yours, closest rivalry = equal.
@@ -1738,13 +1369,9 @@ internal sealed class NativeStatsMenu
         bool inLobby = n > 0;
         _lobbyMessage.gameObject.SetActive(!inLobby);
         _lobbyBody.SetActive(inLobby);
-        SetLobbyControls(inLobby);
         _lobbyMessage.text = _lobbyBroken
             ? "Lobby player list unavailable (see log) — see Rivals for your record against everyone"
             : "Not in a lobby — see Rivals for your record against everyone";
-        _panelTitle.text = inLobby ? $"Players in this lobby ({n})" : "Lobby";
-        if (Plugin.DebugMode)
-            Plugin.Log.LogInfo($"[DEBUG] Rebuilt lobby: mode={StatsModel.Cells}, shading={shading}, players={n}, buttons alive={_cellButtons.TrueForAll(b => b.Bg != null) && _shadingBg != null}");
 
         // (a) matrix
         UiKit.DestroyChildren(_matrixHeader);
@@ -1928,7 +1555,7 @@ internal sealed class NativeStatsMenu
         SetHover(hr, hc);
     }
 
-    /// <summary>Re-read the lobby players (+ debug fakes). Returns true if the list or any avatar changed.</summary>
+    /// <summary>Re-read the lobby players. Returns true if the list or any avatar changed.</summary>
     private bool ReadLobby(StatsView view)
     {
         _iconByKey.Clear();
@@ -2060,49 +1687,4 @@ internal sealed class NativeStatsMenu
     }
 
     private static string Escape(string s) => "<noparse>" + s.Replace("</noparse>", "") + "</noparse>";
-
-    // Matches the game's scoreboard: "-" when nothing happened, infinity when never knocked out.
-    private static string Ratio(int dealt, int received)
-    {
-        if (dealt == 0 && received == 0) return "-";
-        if (received == 0) return "∞"; // literal, like Scoreboard.cs (Glyph() can miss dynamic-atlas glyphs)
-        return ((float)dealt / received).ToString("0.00");
-    }
-}
-
-/// <summary>Passes wheel events on to the ScrollRect and records that the EventSystem is delivering them.</summary>
-internal sealed class ScrollForwarder : MonoBehaviour, IScrollHandler
-{
-    public ScrollRect? Target;
-
-    public void OnScroll(PointerEventData eventData)
-    {
-        NativeStatsMenu.EventScrollFrame = Time.frameCount;
-        if (Target != null) Target.OnScroll(eventData);
-    }
-}
-
-/// <summary>Debug mode only: logs the pointer events a lobby control receives (down / up / click).</summary>
-internal sealed class PointerProbe : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerClickHandler
-{
-    public void OnPointerDown(PointerEventData e) => Log("down", e);
-
-    public void OnPointerUp(PointerEventData e) => Log("up", e);
-
-    public void OnPointerClick(PointerEventData e) => Log("click", e);
-
-    private void Log(string what, PointerEventData e)
-    {
-        try
-        {
-            var over = e.pointerCurrentRaycast.gameObject;
-            Plugin.Log.LogInfo($"[DEBUG] Pointer {what} on {name}: pos={e.position.x:F0},{e.position.y:F0} pressPos={e.pressPosition.x:F0},{e.pressPosition.y:F0} " +
-                               $"pointerId={e.pointerId} button={e.button} press={(e.pointerPress != null ? e.pointerPress.name : "none")} " +
-                               $"over={(over != null ? over.name : "none")} eligibleForClick={e.eligibleForClick} dragging={e.dragging} frame={Time.frameCount}");
-        }
-        catch (Exception)
-        {
-            // logging only
-        }
-    }
 }

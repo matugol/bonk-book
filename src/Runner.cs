@@ -1,7 +1,5 @@
 using System;
-using System.IO;
 using System.Runtime.CompilerServices;
-using BepInEx;
 using BepInEx.Configuration;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -9,41 +7,30 @@ using UnityEngine.InputSystem;
 namespace KnockoutStats;
 
 /// <summary>
-/// Drives the per-frame work (hotkeys, cursor, identity polling, debounced saving) and the stats menu
-/// (native uGUI canvas, created as a child of this object, or the IMGUI fallback window).
+/// Drives the per-frame work (toggle key, cursor, game input, identity polling, debounced saving) and the stats menu
+/// (a uGUI canvas, created as a child of this object).
 ///
 /// Lives on its own hidden DontDestroyOnLoad GameObject instead of the BepInEx manager object, because in
-/// some Unity games "BepInEx_Manager" gets destroyed on a scene load, which would silently stop Update/OnGUI.
+/// some Unity games "BepInEx_Manager" gets destroyed on a scene load, which would silently stop Update.
 /// </summary>
 internal sealed class Runner : MonoBehaviour
 {
-    private const string DebugAlice = "DebugAlice";
-    private const string DebugBob = "DebugBob";
-
     private ConfigEntry<Key> _toggleKey = null!;
-    private ConfigEntry<bool> _freeCursor = null!;
-    private ConfigEntry<bool> _blockInput = null!;
     private StatsMenu _menu = null!;
-    private bool _debugKeys;
 
     private bool _cursorForcedByUs;
     private bool _cursorHandlingBroken;
     private bool _inputBlockedByUs;
     private bool _inputBlockingBroken;
 
-    internal static Runner Create(ConfigEntry<Key> toggleKey, ConfigEntry<bool> freeCursor, ConfigEntry<bool> blockInput,
-        StatsMenu menu, bool debugKeys)
+    internal static Runner Create(ConfigEntry<Key> toggleKey, StatsMenu menu)
     {
         var go = new GameObject("KnockoutStats.Runner") { hideFlags = HideFlags.HideAndDontSave };
         DontDestroyOnLoad(go);
         var runner = go.AddComponent<Runner>();
         runner._toggleKey = toggleKey;
-        runner._freeCursor = freeCursor;
-        runner._blockInput = blockInput;
         runner._menu = menu;
         menu.AttachHost(go.transform);
-        runner._debugKeys = debugKeys;
-        Plugin.Log.LogInfo("Runner created (DontDestroyOnLoad, independent of the BepInEx manager object).");
         return runner;
     }
 
@@ -53,9 +40,12 @@ internal sealed class Runner : MonoBehaviour
         var keyboard = Keyboard.current;
         if (keyboard != null)
         {
-            // In debug mode Ctrl+F-keys are injection hotkeys; don't let Ctrl+<toggle> also toggle the window.
-            bool ctrlCombo = _debugKeys && keyboard.ctrlKey.isPressed;
-            if (!ctrlCombo && Pressed(keyboard, _toggleKey.Value))
+            bool toggle = Pressed(keyboard, _toggleKey.Value);
+#if DEBUG
+            // Ctrl+F-keys are the Debug build's hotkeys; don't let Ctrl+<toggle> also toggle the window.
+            if (DebugTools.Enabled && keyboard.ctrlKey.isPressed) toggle = false;
+#endif
+            if (toggle)
             {
                 var typing = InputGuard.TypingReason();
                 if (typing == null) _menu.Toggle();
@@ -63,14 +53,15 @@ internal sealed class Runner : MonoBehaviour
             }
             // Usually the game's own Esc handling reaches StatsMenu.ConsumeEscape first (see MenuInputPatches).
             if (_menu.Visible && keyboard.escapeKey.wasPressedThisFrame) StatsMenu.ConsumeEscape();
-            if (_debugKeys) HandleDebugKeys(keyboard);
+#if DEBUG
+            if (DebugTools.Enabled) DebugTools.HandleKeys(keyboard);
+#endif
         }
 
         _menu.Tick();
         UpdateInputBlock();
         UpdateCursor();
         Plugin.Tracker.Tick();
-        InputGuard.TickBindingCheck(_toggleKey.Value);
         ScoreboardColumns.Tick(Plugin.Tracker.Version);
     }
 
@@ -88,59 +79,12 @@ internal sealed class Runner : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// Ctrl+F8..Ctrl+F12 inject fake events through the tracker's normal recording path; Ctrl+F7 fills a sample
-    /// lobby (Ctrl+Shift+F7: big 100-9999 numbers and big Rivals-only opponents; Ctrl+Alt+F7: 15 fake players, mixed
-    /// numbers); Ctrl+F6 saves a screenshot.
-    /// </summary>
-    private static void HandleDebugKeys(Keyboard keyboard)
-    {
-        if (!keyboard.ctrlKey.isPressed) return;
-        var tracker = Plugin.Tracker;
-        try
-        {
-            if (keyboard.f6Key.wasPressedThisFrame) SaveScreenshot();
-            if (keyboard.f7Key.wasPressedThisFrame)
-                tracker.InjectSampleLobby(keyboard.altKey.isPressed ? KnockoutTracker.SampleKind.Full
-                    : keyboard.shiftKey.isPressed ? KnockoutTracker.SampleKind.Large : KnockoutTracker.SampleKind.Small);
-            if (keyboard.f8Key.wasPressedThisFrame) tracker.InjectPairKnockout(DebugAlice, DebugBob);
-            if (keyboard.f9Key.wasPressedThisFrame) tracker.InjectKnockout(iAmAttacker: true, DebugAlice);
-            if (keyboard.f10Key.wasPressedThisFrame) tracker.InjectKnockout(iAmAttacker: false, DebugBob);
-            if (keyboard.f11Key.wasPressedThisFrame) tracker.InjectElimination(iAmAttacker: false, DebugBob);
-            if (keyboard.f12Key.wasPressedThisFrame) tracker.InjectSelfElimination();
-        }
-        catch (Exception e)
-        {
-            Plugin.Log.LogError($"[DEBUG] Injection failed: {e}");
-        }
-    }
-
-    /// <summary>
-    /// The game's own frame (3D + its UI + our ScreenSpaceOverlay canvas): ScreenCapture.CaptureScreenshot writes the
-    /// final back buffer at the end of the frame, overlays included.
-    /// </summary>
-    private static void SaveScreenshot()
-    {
-        try
-        {
-            var dir = Path.Combine(Paths.BepInExRootPath, "KnockoutStats-screens");
-            Directory.CreateDirectory(dir);
-            var path = Path.Combine(dir, $"ss-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png");
-            ScreenCapture.CaptureScreenshot(path);
-            Plugin.Log.LogInfo($"[DEBUG] Screenshot: {path} (written at the end of this frame)");
-        }
-        catch (Exception e)
-        {
-            Plugin.Log.LogError($"[DEBUG] Screenshot failed: {e.Message}");
-        }
-    }
-
     private void UpdateCursor()
     {
         try
         {
             if (_cursorHandlingBroken) return;
-            bool want = _menu.Visible && _freeCursor.Value;
+            bool want = _menu.Visible;
             if (want)
             {
                 // Re-assert every frame: the game's full-screen messages clear the flag when they close.
@@ -178,7 +122,7 @@ internal sealed class Runner : MonoBehaviour
         if (_inputBlockingBroken) return;
         try
         {
-            bool want = _menu.Visible && _blockInput.Value;
+            bool want = _menu.Visible;
             if (want)
             {
                 // Re-assert every frame in case something else cleared the flag while we are open.
@@ -214,20 +158,13 @@ internal sealed class Runner : MonoBehaviour
 
     private void LateUpdate() => _menu.LateTick();
 
-    private void OnGUI() => _menu.OnGUI();
-
-    private void OnApplicationQuit()
-    {
-        Plugin.Tracker?.SaveIfDirty();
-        _menu?.FlushPosition();
-    }
+    private void OnApplicationQuit() => Plugin.Tracker?.SaveIfDirty();
 
     private void OnDestroy()
     {
         try { ReleaseInputBlock(); }
         catch (Exception e) { Plugin.Log.LogWarning($"Could not restore game input: {e.Message}"); }
         Plugin.Tracker?.SaveIfDirty();
-        _menu?.FlushPosition();
         Plugin.Shutdown();
     }
 }

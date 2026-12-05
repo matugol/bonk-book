@@ -20,11 +20,10 @@ public enum CellMode
 }
 
 /// <summary>
-/// Menu state shared by the native menu and the simple window (one choice per game launch, not persisted), plus the
-/// data shaping both of them use: range selection, lobby grid cells, the all-pairs list, the rivals list and its
-/// callouts. Pure data, no UI.
+/// Menu state (one choice per game launch, not persisted), plus the data shaping the menu uses: range selection, lobby
+/// grid cells, the rivals list and its callouts. Pure data, no UI.
 /// </summary>
-internal static class StatsModel
+internal static partial class StatsModel
 {
     public const int TabLobby = 0;
     public const int TabRivals = 1;
@@ -48,14 +47,7 @@ internal static class StatsModel
     public static readonly string[] CellModeNames = { "KOs", "Elims", "Both" };
     public static readonly string[] RivalColumns = { "Player", "You KO'd", "KO'd you", "Net", "You elim'd", "Elim'd you", "Holes", "Matches" };
 
-    public static bool InMatch
-    {
-        get
-        {
-            try { return Plugin.Tracker != null && Plugin.Tracker.InMatch; }
-            catch (Exception) { return false; }
-        }
-    }
+    public static bool InMatch => Plugin.Tracker != null && Plugin.Tracker.InMatch;
 
     /// <summary>
     /// Called when the menu opens: each tab's default unless the user picked one for it this launch. Lobby:
@@ -124,9 +116,8 @@ internal static class StatsModel
     }
 
     /// <summary>
-    /// Players currently in the lobby (you first, then by name). Debug mode: the sample players from Ctrl+F7 count as
-    /// present; without them, fake players seen in <paramref name="view"/> are added so the grid can be tested solo.
-    /// Returns false if the game's player list could not be read.
+    /// Players currently in the lobby (you first, then by name). Returns false if the game's player list could not be
+    /// read.
     /// </summary>
     public static bool ReadLobby(List<LobbyPlayer> result, StatsView view,
         List<(ulong Guid, ResolvedPlayer Player, bool IsLocal)> scratch)
@@ -144,37 +135,14 @@ internal static class StatsModel
             ok = false;
             result.Clear();
         }
-
-        if (Plugin.DebugMode)
-        {
-            var seen = new HashSet<string>();
-            foreach (var p in result) seen.Add(p.Key);
-            var fakes = Plugin.Tracker.DebugLobby;
-            if (result.Count == 0)
-            {
-                result.Add(new LobbyPlayer { Name = "You", IsLocal = true });
-                seen.Add("");
-            }
-            if (fakes.Count > 0)
-            {
-                foreach (var f in fakes)
-                    if (seen.Add(f.Key)) result.Add(new LobbyPlayer { Key = f.Key, Name = f.Name });
-            }
-            else
-            {
-                void AddDebug(string key)
-                {
-                    if (!key.StartsWith(PlayerIdentity.DebugPrefix, StringComparison.Ordinal) || !seen.Add(key)) return;
-                    result.Add(new LobbyPlayer { Key = key, Name = view.NameOf(key) ?? key.Substring(PlayerIdentity.DebugPrefix.Length) });
-                }
-                foreach (var key in view.Opponents.Keys) AddDebug(key);
-                foreach (var p in view.Pairs) { AddDebug(p.Attacker); AddDebug(p.Victim); }
-            }
-        }
+        DebugAddLobbyPlayers(result, view);
 
         result.Sort((a, b) => a.IsLocal != b.IsLocal ? (a.IsLocal ? -1 : 1) : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
         return ok;
     }
+
+    /// <summary>Debug build (DebugTools.cs): the Ctrl+F7 sample players count as present. Removed in Release.</summary>
+    static partial void DebugAddLobbyPlayers(List<LobbyPlayer> result, StatsView view);
 
     /// <summary>Knockouts and eliminations of <paramref name="attacker"/> on <paramref name="victim"/>.</summary>
     public static (int Kos, int Elims) Cell(StatsView view, LobbyPlayer attacker, LobbyPlayer victim)
@@ -229,17 +197,15 @@ internal static class StatsModel
         };
     }
 
-    /// <summary>Everyone you have a record with in <paramref name="view"/>, sorted; filtered by <see cref="Search"/>.</summary>
-    public static List<RivalRow> BuildRivals(StatsView view, bool applySearch)
+    /// <summary>Everyone you have a record with in <paramref name="view"/>, sorted (see <see cref="FilterRivals"/>).</summary>
+    public static List<RivalRow> BuildRivals(StatsView view)
     {
         var rows = new List<RivalRow>();
-        string search = applySearch ? (Search ?? "").Trim() : "";
         foreach (var kv in view.Opponents)
         {
             var o = kv.Value;
             if (o.TotalInteractions == 0 && o.HolesTogether == 0 && o.MatchesTogether == 0) continue;
             string name = string.IsNullOrEmpty(o.LastKnownName) ? kv.Key : o.LastKnownName;
-            if (search.Length > 0 && name.IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0) continue;
             rows.Add(new RivalRow
             {
                 Key = kv.Key,
@@ -266,6 +232,14 @@ internal static class StatsModel
             return c != 0 ? c : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
         });
         return rows;
+    }
+
+    /// <summary>The rows whose name contains <see cref="Search"/> (all of them, same list, when there is no search).</summary>
+    public static List<RivalRow> FilterRivals(List<RivalRow> all)
+    {
+        string search = (Search ?? "").Trim();
+        if (search.Length == 0) return all;
+        return all.FindAll(r => r.Name.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0);
     }
 
     /// <summary>

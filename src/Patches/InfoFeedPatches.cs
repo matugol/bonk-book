@@ -16,15 +16,6 @@ namespace KnockoutStats.Patches;
 internal static class InfoFeedHooks
 {
     private static readonly HashSet<string> Warned = new();
-    private static bool _firstEventSeen;
-
-    /// <summary>Logs once, the first time any InfoFeed hook fires (smoke test for the hook path).</summary>
-    internal static void Seen(string hook)
-    {
-        if (_firstEventSeen) return;
-        _firstEventSeen = true;
-        Plugin.Log.LogInfo($"First feed event received ({hook} hook).");
-    }
 
     internal static MethodBase? Find(string methodName, Type parameterType)
     {
@@ -59,7 +50,6 @@ internal static class KnockoutMessagePatch
 
     private static void Postfix(InfoFeed.KnockoutMessageData __0)
     {
-        InfoFeedHooks.Seen(HookName);
         try { Plugin.Tracker.OnKnockout(__0.responsiblePlayer, __0.knockedOutPlayer); }
         catch (Exception e) { InfoFeedHooks.Fail(HookName, e); }
     }
@@ -77,7 +67,6 @@ internal static class SelfKnockoutMessagePatch
 
     private static void Postfix(InfoFeed.SelfKnockoutMessageData __0)
     {
-        InfoFeedHooks.Seen(HookName);
         try { Plugin.Tracker.OnSelfKnockout(__0.playerGuid); }
         catch (Exception e) { InfoFeedHooks.Fail(HookName, e); }
     }
@@ -96,7 +85,6 @@ internal static class EliminationMessagePatch
 
     private static void Postfix(InfoFeed.EliminationMessaqeData __0)
     {
-        InfoFeedHooks.Seen(HookName);
         try { Plugin.Tracker.OnElimination(__0.responsiblePlayer, __0.knockedOutPlayer); }
         catch (Exception e) { InfoFeedHooks.Fail(HookName, e); }
     }
@@ -114,7 +102,6 @@ internal static class SelfEliminationMessagePatch
 
     private static void Postfix(InfoFeed.SelfEliminationMessageData __0)
     {
-        InfoFeedHooks.Seen(HookName);
         try { Plugin.Tracker.OnSelfElimination(__0.playerGuid); }
         catch (Exception e) { InfoFeedHooks.Fail(HookName, e); }
     }

@@ -5,46 +5,29 @@ using UnityEngine;
 
 namespace KnockoutStats;
 
-public enum WindowStyle
-{
-    /// <summary>uGUI screen built from the game's own UI assets.</summary>
-    Native,
-    /// <summary>The plain IMGUI window (also the automatic fallback).</summary>
-    Simple,
-}
-
 /// <summary>
-/// Owns both presentations of the stats menu and decides which one is shown: the native uGUI menu
-/// (<see cref="NativeStatsMenu"/>) when [Window] Style = Native and it can be built, otherwise the IMGUI
-/// <see cref="StatsWindow"/>. Any failure of the native menu is logged once and switches to IMGUI for the session.
+/// Opens, closes and ticks the stats menu (<see cref="NativeStatsMenu"/>). Any failure of the menu is logged once and
+/// turns it off for the rest of the session; tracking and the scoreboard column keep working.
 /// </summary>
 internal sealed class StatsMenu
 {
     internal static StatsMenu? Instance { get; private set; }
 
-    private readonly StatsWindow _imgui;
-    private readonly ConfigEntry<WindowStyle> _style;
-    private readonly ConfigEntry<float> _scale;
     private readonly ConfigEntry<bool> _gridShading;
     private NativeStatsMenu? _native;
     private Transform? _host;
-    private bool _nativeBroken;
+    private bool _broken;
     private int _escapeFrame = -1;
 
-    public StatsMenu(StatsWindow imgui, ConfigEntry<WindowStyle> style, ConfigEntry<float> scale, ConfigEntry<bool> gridShading)
+    public StatsMenu(ConfigEntry<bool> gridShading)
     {
-        _imgui = imgui;
-        _style = style;
-        _scale = scale;
         _gridShading = gridShading;
         Instance = this;
     }
 
     public void AttachHost(Transform host) => _host = host;
 
-    public bool Visible => _imgui.Visible || (_native != null && _native.Visible);
-
-    private bool WantNative => _style.Value == WindowStyle.Native && !_nativeBroken && _host != null;
+    public bool Visible => _native != null && _native.Visible;
 
     public void Toggle()
     {
@@ -54,27 +37,23 @@ internal sealed class StatsMenu
 
     public void Open()
     {
-        StatsModel.OnOpen();
-        if (WantNative)
+        if (_broken || _host == null) return;
+        try
         {
-            try
-            {
-                _native ??= new NativeStatsMenu(_host!, _scale, _gridShading);
-                if (_native.Open()) return;
-            }
-            catch (Exception e)
-            {
-                MarkNativeBroken("could not be built", e);
-            }
+            StatsModel.OnOpen();
+            _native ??= new NativeStatsMenu(_host, _gridShading);
+            _native.Open(); // false (logged) while the game's UI assets are not loaded yet; the next press retries
         }
-        _imgui.Visible = true;
+        catch (Exception e)
+        {
+            MarkBroken("could not be built", e);
+        }
     }
 
     public void Close()
     {
-        _imgui.Visible = false;
         try { _native?.Close(); }
-        catch (Exception e) { MarkNativeBroken("failed to close", e); }
+        catch (Exception e) { MarkBroken("failed to close", e); }
     }
 
     /// <summary>
@@ -95,42 +74,24 @@ internal sealed class StatsMenu
     public void Tick()
     {
         if (_native == null) return;
-        try
-        {
-            // Style switched to Simple while the native menu is open: swap.
-            if (_native.Visible && _style.Value != WindowStyle.Native)
-            {
-                _native.Close();
-                _imgui.Visible = true;
-            }
-            _native.Tick();
-        }
-        catch (Exception e)
-        {
-            MarkNativeBroken("update failed", e);
-        }
+        try { _native.Tick(); }
+        catch (Exception e) { MarkBroken("update failed", e); }
     }
 
     public void LateTick()
     {
         if (_native == null) return;
         try { _native.LateTick(); }
-        catch (Exception e) { MarkNativeBroken("input handling failed", e); }
+        catch (Exception e) { MarkBroken("input handling failed", e); }
     }
 
-    public void OnGUI() => _imgui.Draw();
-
-    public void FlushPosition() => _imgui.FlushPosition();
-
-    private void MarkNativeBroken(string what, Exception e)
+    private void MarkBroken(string what, Exception e)
     {
-        if (_nativeBroken) return;
-        _nativeBroken = true;
-        bool wasOpen = _native != null && _native.Visible;
-        Plugin.Log.LogError($"Native stats menu {what}; using the simple window for this session. {e}");
+        if (_broken) return;
+        _broken = true;
+        Plugin.Log.LogError($"Stats menu {what}; the menu is off for this session (stats are still recorded). {e}");
         try { _native?.Destroy(); }
         catch (Exception) { /* already broken */ }
         _native = null;
-        if (wasOpen) _imgui.Visible = true;
     }
 }
