@@ -27,10 +27,10 @@ public enum ScoreboardRange
 /// row's info background (stretched, ignoreLayout) shrunk by the same amount, so the name area gives up the space and
 /// nothing overlaps Ping.
 ///
-/// Header: the header cell above the knockouts column (an icon in a HorizontalLayoutGroup, found by position) gets a
-/// "vs You" label inserted after it, cloned from a text header of that group ("Score"/"Ping"). After the next layout
-/// pass the original knockouts header is compared with the row's knockouts cell; if the header group moved differently
-/// than the rows (alignment), its padding is corrected once.
+/// Header: after the header cell above the knockouts column (an icon in a HorizontalLayoutGroup, found by name or
+/// position) a new cell is inserted: a smaller copy of that icon with a "vs You" label styled like the header's "Ping"
+/// text. After the next layout pass the original knockouts header is compared with the row's knockouts cell; if the
+/// header group moved differently than the rows (alignment), its padding is corrected once.
 ///
 /// Anything unexpected (including a knockouts label that is not inside a layout group): logged once, the changes are
 /// undone and the integration is off for the rest of the session.
@@ -40,11 +40,11 @@ internal static partial class ScoreboardColumns
     private const string CellName = "BonkBook_VsYou";
     private const string HeaderName = "BonkBook_VsYouHeader";
     private const string HeaderText = "vs You";
-    /// <summary>"vs You" label's resting height above the header cell's bottom, as a share of the header height (0.6.0).</summary>
+    /// <summary>"vs You" label's resting height above the header cell's bottom, as a share of the header height.</summary>
     private const float HeaderLabelRestY = 0.02f;
     /// <summary>
     /// How much of the lowering computed by <see cref="AlignHeaderLabel"/> (onto the "Ping" baseline, clear of the icon)
-    /// is applied, measured from the rest height: 0 = rest height, 1 = fully lowered (0.6.1). Tune here.
+    /// is applied, measured from the rest height: 0 = rest height, 1 = fully lowered.
     /// </summary>
     private const float HeaderLabelLowering = 0.5f;
     private const string DealtColor = "#2E9E44";
@@ -203,15 +203,9 @@ internal static partial class ScoreboardColumns
             return null;
         }
 
-        var source = FindLayoutChild(entry.transform, label.transform);
-        if (source == null)
+        if (FindLayoutChild(entry.transform, label.transform) is not RectTransform source)
         {
             Disable("the knockouts label is not inside a layout group; unexpected scoreboard layout");
-            return null;
-        }
-        if (source is not RectTransform sourceRect)
-        {
-            Disable($"knockouts cell '{source.name}' has no RectTransform; unexpected scoreboard layout");
             return null;
         }
 
@@ -266,7 +260,7 @@ internal static partial class ScoreboardColumns
             Entry = entry,
             Cell = clone,
             Text = text,
-            Source = sourceRect,
+            Source = source,
         };
 
         clone.transform.SetSiblingIndex(source.GetSiblingIndex() + 1);
@@ -345,14 +339,12 @@ internal static partial class ScoreboardColumns
     }
 
     /// <summary>
-    /// Walk up from the label to the first ancestor (inside the row) that has a HorizontalLayoutGroup; return the
-    /// layout group's child on that path, or null if there is none.
+    /// The column cell of <paramref name="label"/>: its highest ancestor (inside the row) that still holds only this one
+    /// label and sits in a HorizontalLayoutGroup, or null if there is none. E.g. Stats(HLG) > Knockouts(HLG: medal +
+    /// label) > Knockouts Label: the cell is "Knockouts", not the label inside it.
     /// </summary>
     private static Transform? FindLayoutChild(Transform root, Transform label)
     {
-        // The column cell is the HIGHEST ancestor of the label that still holds only this one label and sits in a
-        // HorizontalLayoutGroup. E.g. Stats(HLG) > Knockouts(HLG: medal + label) > Knockouts Label: the cell is
-        // "Knockouts", not the label inside it (0.3.0 stopped at the label and put the clone inside the cell).
         Transform? cell = null;
         var t = label;
         while (t != null && t != root)
@@ -393,7 +385,7 @@ internal static partial class ScoreboardColumns
         float rowHeight = corners[1].y - corners[0].y;
         // The rows were already widened, the header not yet. When the stats grew leftward (Ping kept its place) the
         // knockouts cell moved left by one column, so the untouched header's knockouts icon is above where the cell
-        // WAS - i.e. above our clone. Matching against the moved cell picked the column to its left in 0.3.1.
+        // WAS - i.e. above our clone. Matching against the moved cell would pick the column to its left.
         if (row.InfoOnLeft && row.Cell.transform is RectTransform cellRt)
         {
             cellRt.GetWorldCorners(corners);
@@ -521,9 +513,8 @@ internal static partial class ScoreboardColumns
         crt.localScale = Vector3.one;
         crt.SetSiblingIndex(best.GetSiblingIndex() + 1);
         cell.SetActive(true);
-        var clone = cell;
 
-        Headers.Add(new Header { Group = group, Original = best, Clone = clone, Row = row, Icon = irt, Label = text, Template = template, Height = headerHeight });
+        Headers.Add(new Header { Group = group, Original = best, Clone = cell, Row = row, Icon = irt, Label = text, Template = template, Height = headerHeight });
         Plugin.Log.LogDebug($"Scoreboard: header '{HeaderText}' inserted after '{best.name}' in '{group.name}' " +
                             $"(icon copy + label styled like {(template != null ? $"'{template.name}'" : "the row label")}).");
     }

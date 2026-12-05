@@ -11,7 +11,6 @@ public enum StatsRange
     AllTime,
 }
 
-/// <summary>What a lobby grid cell shows.</summary>
 public enum CellMode
 {
     Knockouts,
@@ -28,18 +27,13 @@ internal static partial class StatsModel
     public const int TabLobby = 0;
     public const int TabRivals = 1;
 
-    // ---- shared UI state (per launch)
+    // ---- shared UI state (per launch, not persisted)
     public static int Tab = TabLobby;
-    // Range pick per tab (index = TabLobby / TabRivals), for the rest of the launch; not persisted.
+    // Range pick per tab (index = TabLobby / TabRivals).
     private static readonly StatsRange[] Picked = { StatsRange.Session, StatsRange.AllTime };
     private static readonly bool[] UserPicked = new bool[2];
-
-    private static int TabIndex => Tab == TabRivals ? TabRivals : TabLobby;
-
-    /// <summary>The active tab's own pick (before the This match fallback).</summary>
-    public static StatsRange PickedRange => Picked[TabIndex];
-    public static CellMode Cells = CellMode.Both; // not persisted: every launch starts on Both
-    public static int RivalSort = -1;        // -1 total interactions, 0 name, 1..5 the number columns
+    public static CellMode Cells = CellMode.Both;
+    public static int RivalSort = -1;        // -1 total interactions, 0 name, 1..7 the number columns
     public static bool RivalDesc = true;
     public static string Search = "";
 
@@ -47,7 +41,7 @@ internal static partial class StatsModel
     public static readonly string[] CellModeNames = { "KOs", "Elims", "Both" };
     public static readonly string[] RivalColumns = { "Player", "You KO'd", "KO'd you", "Net", "You elim'd", "Elim'd you", "Holes", "Matches" };
 
-    public static bool InMatch => Plugin.Tracker != null && Plugin.Tracker.InMatch;
+    public static bool InMatch => Plugin.Tracker.InMatch;
 
     /// <summary>
     /// Called when the menu opens: each tab's default unless the user picked one for it this launch. Lobby:
@@ -63,14 +57,14 @@ internal static partial class StatsModel
     /// The range the active tab shows: its own pick, where a picked "This match" falls back to "This session"
     /// outside a match (for every tab).
     /// </summary>
-    public static StatsRange Range => PickedRange == StatsRange.Match && !InMatch ? StatsRange.Session : PickedRange;
+    public static StatsRange Range => Picked[Tab] == StatsRange.Match && !InMatch ? StatsRange.Session : Picked[Tab];
 
     /// <summary>User clicked a range button on the active tab. Returns false if it is not available (This match outside a match).</summary>
     public static bool Pick(StatsRange range)
     {
         if (range == StatsRange.Match && !InMatch) return false;
-        Picked[TabIndex] = range;
-        UserPicked[TabIndex] = true;
+        Picked[Tab] = range;
+        UserPicked[Tab] = true;
         return true;
     }
 
@@ -237,7 +231,7 @@ internal static partial class StatsModel
     /// <summary>The rows whose name contains <see cref="Search"/> (all of them, same list, when there is no search).</summary>
     public static List<RivalRow> FilterRivals(List<RivalRow> all)
     {
-        string search = (Search ?? "").Trim();
+        string search = Search.Trim();
         if (search.Length == 0) return all;
         return all.FindAll(r => r.Name.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0);
     }
@@ -279,7 +273,7 @@ internal static partial class StatsModel
     {
         int total = a + b;
         int hi = Math.Max(a, b);
-        if (total <= 0 || hi <= 0) return 0f;
+        if (hi <= 0) return 0f;
         float balance = (float)Math.Min(a, b) / hi;
         float volume = total / (total + 10f);
         return balance * volume;

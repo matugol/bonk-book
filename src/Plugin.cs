@@ -15,24 +15,28 @@ public class Plugin : BaseUnityPlugin
 {
     internal static ManualLogSource Log { get; private set; } = null!;
     internal static KnockoutTracker Tracker { get; private set; } = null!;
-    internal static string ToggleKeyName => _toggleKey?.Value.ToString() ?? "K";
+    internal static string ToggleKeyName => _toggleKey.Value.ToString();
 
-    private static ConfigEntry<Key>? _toggleKey;
+    private static ConfigEntry<Key> _toggleKey = null!;
 
     // Static: owned by the Runner's lifetime, not by this component (which BepInEx may lose on a scene load).
     private static Harmony? _harmony;
     private static bool _subscribedMatchState;
     private static bool _shutDown;
 
+    // In this order in the "Hooks active" log line.
     private static readonly (Type Patch, string Name)[] Hooks =
     {
         (typeof(KnockoutMessagePatch), KnockoutMessagePatch.HookName),
         (typeof(SelfKnockoutMessagePatch), SelfKnockoutMessagePatch.HookName),
         (typeof(EliminationMessagePatch), EliminationMessagePatch.HookName),
         (typeof(SelfEliminationMessagePatch), SelfEliminationMessagePatch.HookName),
+        (typeof(ScoreboardEntryPatch), ScoreboardEntryPatch.HookName),
+        (typeof(CourseStartPatch), CourseStartPatch.HookName),
+        (typeof(CourseEndPatch), CourseEndPatch.HookName),
+        (typeof(PauseMenuPausePatch), PauseMenuPausePatch.HookName),
+        (typeof(MenuExitPatch), MenuExitPatch.HookName),
     };
-
-    private const Key DefaultToggleKey = Key.K;
 
     private void Awake()
     {
@@ -40,7 +44,7 @@ public class Plugin : BaseUnityPlugin
 
         // UnityEngine.InputSystem.Key (new Input System). BepInEx's KeyboardShortcut uses the legacy
         // UnityEngine.Input API, which this game may not have enabled, so it is not used here.
-        _toggleKey = Config.Bind("General", "ToggleKey", DefaultToggleKey,
+        _toggleKey = Config.Bind("General", "ToggleKey", Key.K,
             "Key that shows/hides the stats window (UnityEngine.InputSystem.Key name, e.g. K, F8, F9). None disables it. " +
             "Ignored while you are typing (chat, dev console, any focused text field).");
         var sbEnabled = Config.Bind("Scoreboard", "Enabled", true,
@@ -60,11 +64,9 @@ public class Plugin : BaseUnityPlugin
         ScoreboardColumns.Configure(sbEnabled.Value, sbRange.Value);
         sbRange.SettingChanged += (_, _) => ScoreboardColumns.Configure(sbEnabled.Value, sbRange.Value);
 
-        var menu = new StatsMenu(gridShading);
-
         var statsPath = KnockoutTracker.DefaultSavePath;
         bool cloudOn = steamCloud.Value;
-        string cloudOff = "[Storage] SteamCloud = false";
+        string cloudOffReason = "[Storage] SteamCloud = false";
         ConfigEntry<bool>? syncedHere = cloudSyncedHere;
 #if DEBUG
         if (DebugTools.Bind(Config))
@@ -72,16 +74,15 @@ public class Plugin : BaseUnityPlugin
             // Injected events never touch the real stats or the cloud.
             statsPath = DebugTools.SavePath;
             cloudOn = false;
-            cloudOff = "debug keys on: the debug stats file stays local";
+            cloudOffReason = "debug keys on: the debug stats file stays local";
             syncedHere = null;
         }
 #endif
-        var cloud = new SteamCloud(cloudOn, cloudOff);
-        Tracker = new KnockoutTracker(statsPath, cloud, syncedHere);
+        Tracker = new KnockoutTracker(statsPath, new SteamCloud(cloudOn, cloudOffReason), syncedHere);
         Tracker.Load();
 
         _harmony = new Harmony(MyPluginInfo.PLUGIN_GUID);
-        ApplyPatches(sbEnabled.Value);
+        ApplyPatches(_harmony, sbEnabled.Value);
 
         try
         {
@@ -93,27 +94,22 @@ public class Plugin : BaseUnityPlugin
             Log.LogWarning($"Could not hook CourseManager.MatchStateChanged; holes played will not be counted: {e.Message}");
         }
 
-        Runner.Create(_toggleKey, menu);
+        Runner.Create(_toggleKey, gridShading);
 
         Log.LogInfo($"{MyPluginInfo.PLUGIN_NAME} {MyPluginInfo.PLUGIN_VERSION} loaded. Stats file: {statsPath}. " +
                     $"Toggle window with {ToggleKeyName}.");
     }
 
-    private static void ApplyPatches(bool scoreboard)
+    private static void ApplyPatches(Harmony harmony, bool scoreboard)
     {
         var active = new List<string>();
         var inactive = new List<string>();
-        var hooks = new List<(Type Patch, string Name)>(Hooks);
-        if (scoreboard) hooks.Add((typeof(ScoreboardEntryPatch), ScoreboardEntryPatch.HookName));
-        hooks.Add((typeof(CourseStartPatch), CourseStartPatch.HookName));
-        hooks.Add((typeof(CourseEndPatch), CourseEndPatch.HookName));
-        hooks.Add((typeof(PauseMenuPausePatch), PauseMenuPausePatch.HookName));
-        hooks.Add((typeof(MenuExitPatch), MenuExitPatch.HookName));
-        foreach (var (patch, name) in hooks)
+        foreach (var (patch, name) in Hooks)
         {
+            if (patch == typeof(ScoreboardEntryPatch) && !scoreboard) continue;
             try
             {
-                var patched = _harmony!.CreateClassProcessor(patch).Patch();
+                var patched = harmony.CreateClassProcessor(patch).Patch();
                 if (patched != null && patched.Count > 0) active.Add(name);
                 else inactive.Add(name);
             }

@@ -185,8 +185,6 @@ public partial class KnockoutTracker
         Full,
     }
 
-    private static readonly string[] SampleNames = { "DebugAlice", "DebugBob", "DebugCara", "DebugDan", "DebugEve" };
-
     /// <summary>Ctrl+F7 lobby sizes including you, used in turn.</summary>
     private static readonly int[] TypicalSampleSizes = { 3, 6, 8 };
     private int _typicalSampleIndex;
@@ -218,23 +216,20 @@ public partial class KnockoutTracker
         int Big() => Math.Min(9999, (int)Math.Round(Math.Pow(10.0, 2.0 + rnd.NextDouble() * 2.0))); // ~100-9999, log-spread
         int Small() => rnd.NextDouble() < 0.3 ? 0 : rnd.Next(1, rnd.NextDouble() < 0.25 ? 8 : 4);
 
-        string[] names;
+        // Lobby size including you.
+        int size;
         string sizeNote = "";
-        if (kind == SampleKind.Full) names = FullSampleNames;
-        else if (kind == SampleKind.Large) names = SampleNames;
+        if (kind == SampleKind.Full) size = FullSampleNames.Length + 1;
+        else if (kind == SampleKind.Large) size = 6;
+        else if (typicalSize >= 2) size = Math.Min(typicalSize, FullSampleNames.Length + 1);
         else
         {
-            int size;
-            if (typicalSize >= 2) size = Math.Min(typicalSize, FullSampleNames.Length + 1);
-            else
-            {
-                size = TypicalSampleSizes[_typicalSampleIndex];
-                _typicalSampleIndex = (_typicalSampleIndex + 1) % TypicalSampleSizes.Length;
-                sizeNote = $"; next Ctrl+F7: {TypicalSampleSizes[_typicalSampleIndex]} players";
-            }
-            names = new string[size - 1];
-            Array.Copy(FullSampleNames, names, size - 1);
+            size = TypicalSampleSizes[_typicalSampleIndex];
+            _typicalSampleIndex = (_typicalSampleIndex + 1) % TypicalSampleSizes.Length;
+            sizeNote = $"; next Ctrl+F7: {TypicalSampleSizes[_typicalSampleIndex]} players";
         }
+        var names = new string[size - 1];
+        Array.Copy(FullSampleNames, names, size - 1);
         // Typical lobby: mostly 1-8, sometimes 9-15, a quarter 0.
         int Typical() => rnd.NextDouble() < 0.25 ? 0 : rnd.NextDouble() < 0.85 ? rnd.Next(1, 9) : rnd.Next(9, 16);
         DebugTools.Lobby.Clear();

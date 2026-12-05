@@ -31,7 +31,7 @@ internal sealed class NativeStatsMenu
     private const float LeftX = 57f, PanelY = 146f, LeftW = 314f, PanelH = 840f;
     private const float RightX = 390f, RightW = 1474f;
     private const float ScrollbarW = 22f;
-    private const float RowH = 48f, SmallRowH = 44f;
+    private const float RowH = 48f;
     private const float FooterH = 70f;
     /// <summary>
     /// Visible part of each tab (tab top to the panel's top edge) as a share of the tab's width; the rest sits behind
@@ -76,19 +76,18 @@ internal sealed class NativeStatsMenu
     private const float GridRowMin = 34f, GridCellMin = 64f; // 16 players still fit unscrolled
     /// <summary>
     /// Largest Lobby grid row height / cell width (1080p reference). Every lobby uses these unless its players don't
-    /// fit, then rows/cells shrink (down to GridRowMin / GridCellMin). Tune here.
+    /// fit, then rows/cells shrink (down to GridRowMin / GridCellMin).
     /// </summary>
     private const float GridRowMax = 75f, GridCellMax = 145f;
-    /// <summary>Fonts and avatars at the max size, relative to the earlier 93 px rows they were designed for (~0.81).</summary>
+    /// <summary>Fonts and avatars at the max size, relative to the 93 px rows their base sizes were tuned for (~0.81).</summary>
     private const float GridContentScale = GridRowMax / 93f;
     /// <summary>Lobby grid name font (row and column headers) relative to the cell number font.</summary>
     private const float GridNameToNumber = 0.9f;
     /// <summary>Hover tooltip with the exact values of an abbreviated grid cell.</summary>
     private const float TooltipSize = 22f, TooltipPadX = 12f, TooltipPadY = 6f;
 
-    // Tabs by logical index (StatsModel.TabLobby / TabRivals); left to right as listed. Colours follow the position.
+    // Indexed by StatsModel.TabLobby / TabRivals, left to right.
     private static readonly string[] TabNames = { "Lobby", "Rivals" };
-    private static readonly int[] TabOrder = { StatsModel.TabLobby, StatsModel.TabRivals };
     private static readonly string[] TabJunkNames = { "dot", "badge", "notif", "pin", "new", "alert", "unread", "count", "bubble" };
 
     private readonly Transform _host;
@@ -230,11 +229,10 @@ internal sealed class NativeStatsMenu
 
     // ---------------------------------------------------------------- open / close
 
-    /// <summary>Show the menu. Returns false if it can't be built right now (no game font found yet).</summary>
-    public bool Open()
+    /// <summary>Show the menu; does nothing if it can't be built right now (no game font found yet).</summary>
+    public void Open()
     {
-        if (_visible) return true;
-        if (!EnsureBuilt()) return false;
+        if (_visible || !EnsureBuilt()) return;
         EnsureEventSystem();
 
         _visible = true;
@@ -245,18 +243,14 @@ internal sealed class NativeStatsMenu
         _group.interactable = true;
         Refresh();
         ApplyAnimation();
-        return true;
     }
 
     public void Close()
     {
         if (!_visible) return;
         _visible = false;
-        if (_root != null)
-        {
-            _group.blocksRaycasts = false;
-            _group.interactable = false;
-        }
+        _group.blocksRaycasts = false;
+        _group.interactable = false;
     }
 
     public void Destroy()
@@ -442,7 +436,7 @@ internal sealed class NativeStatsMenu
         _frame.localScale = new Vector3(s, s, 1f);
     }
 
-    private Button Hook(Button button, Action action)
+    private void Hook(Button button, Action action)
     {
         button.onClick = new Button.ButtonClickedEvent(); // drop persistent calls of cloned game buttons
         button.onClick.AddListener(() =>
@@ -452,7 +446,6 @@ internal sealed class NativeStatsMenu
         });
         button.navigation = new Navigation { mode = Navigation.Mode.None };
         _buttons.Add(button);
-        return button;
     }
 
     // ---------------------------------------------------------------- build
@@ -722,21 +715,20 @@ internal sealed class NativeStatsMenu
     {
         var t = _theme;
         float x = RightX + 40f;
-        var built = new Tab[TabNames.Length];
-        for (int pos = 0; pos < TabOrder.Length; pos++)
+        for (int i = 0; i < TabNames.Length; i++)
         {
-            int index = TabOrder[pos];
-            int i = pos; // source button / colour by position, so the leftmost tab is green like the game's
+            int index = i;
             var tab = new Tab();
             Button button;
             Vector2 size;
             if (t.Tabs != null)
             {
+                // Source button and colour by position, so the leftmost tab is green like the game's.
                 var source = t.Tabs.tabButtons[i % t.Tabs.tabButtons.Length];
                 size = ((RectTransform)source.transform).rect.size;
                 if (size.x < 80f || size.y < 30f) size = new Vector2(270f, 64f);
                 var clone = UiKit.CloneStripped(source.gameObject, _staging, _frame);
-                clone.name = "Tab " + TabNames[index];
+                clone.name = "Tab " + TabNames[i];
                 tab.Rect = (RectTransform)clone.transform;
                 tab.Indicator = clone.transform.GetChild(0).gameObject;
                 tab.Label = clone.transform.GetChild(1).GetComponent<TMP_Text>();
@@ -748,21 +740,21 @@ internal sealed class NativeStatsMenu
                 {
                     Graphic g = clone.GetComponent<Graphic>();
                     if (g == null) g = tab.Label;
-                    button = UiKit.Button(clone, g, () => { });
+                    button = UiKit.Button(clone, g);
                 }
             }
             else
             {
                 size = new Vector2(270f, 64f);
-                var bg = UiKit.Image(_frame, "Tab " + TabNames[index], new SpriteStyle(UiKit.RoundedSprite, t.TabColors[i % t.TabColors.Length]), raycast: true);
+                var bg = UiKit.Image(_frame, "Tab " + TabNames[i], new SpriteStyle(UiKit.RoundedSprite, t.TabColors[i % t.TabColors.Length]), raycast: true);
                 tab.Rect = bg.rectTransform;
                 tab.Label = UiKit.Text(bg.transform, "Label", "", t.TabLabel, TextAlignmentOptions.Center, 14f);
                 tab.Label.rectTransform.Fill(12f, 0f, 12f, 12f);
                 tab.LabelColor = t.TabLabel.Color;
-                button = UiKit.Button(bg.gameObject, bg, () => { });
+                button = UiKit.Button(bg.gameObject, bg);
             }
 
-            tab.Label.text = TabNames[index];
+            tab.Label.text = TabNames[i];
             tab.Label.textWrappingMode = TextWrappingModes.NoWrap;
             tab.Label.enableAutoSizing = true;
             tab.Label.fontSizeMax = tab.Label.fontSize;
@@ -782,9 +774,8 @@ internal sealed class NativeStatsMenu
             x += size.x + Mathf.Round(size.x * TabGapToWidth);
 
             Hook(button, () => SelectTab(index));
-            built[index] = tab;
+            _tabs.Add(tab);
         }
-        _tabs.AddRange(built); // indexed by logical tab
     }
 
     /// <summary>
@@ -815,24 +806,16 @@ internal sealed class NativeStatsMenu
     /// <summary>Move the label so it is vertically centred in the part of the tab above the panel edge.</summary>
     private static void CentreTabLabel(TMP_Text label, RectTransform tab, float covered)
     {
-        try
-        {
-            var lrt = label.rectTransform;
-            if (lrt.parent != tab) return;
-            var v = label.verticalAlignment;
-            if (v != VerticalAlignmentOptions.Middle && v != VerticalAlignmentOptions.Geometry &&
-                v != VerticalAlignmentOptions.Capline) return; // rect centre isn't the text centre; leave it
-            var r = lrt.rect;
-            // In the tab's local space; TMP margins (x l, y t, z r, w b) shrink the text area inside the rect.
-            float labelCentre = lrt.localPosition.y + r.center.y + (label.margin.w - label.margin.y) / 2f;
-            float visibleCentre = tab.rect.center.y + covered / 2f; // middle of the uncovered top part
-            float shift = visibleCentre - labelCentre;
-            if (Mathf.Abs(shift) > 2f) lrt.anchoredPosition += new Vector2(0f, shift);
-        }
-        catch (Exception)
-        {
-            // cosmetic only
-        }
+        var lrt = label.rectTransform;
+        if (lrt.parent != tab) return;
+        var v = label.verticalAlignment;
+        if (v != VerticalAlignmentOptions.Middle && v != VerticalAlignmentOptions.Geometry &&
+            v != VerticalAlignmentOptions.Capline) return; // rect centre isn't the text centre; leave it
+        // In the tab's local space; TMP margins (x l, y t, z r, w b) shrink the text area inside the rect.
+        float labelCentre = lrt.localPosition.y + lrt.rect.center.y + (label.margin.w - label.margin.y) / 2f;
+        float visibleCentre = tab.rect.center.y + covered / 2f; // middle of the uncovered top part
+        float shift = visibleCentre - labelCentre;
+        if (Mathf.Abs(shift) > 2f) lrt.anchoredPosition += new Vector2(0f, shift);
     }
 
     private void BuildCloseButton()
@@ -861,7 +844,7 @@ internal sealed class NativeStatsMenu
             rt.sizeDelta = new Vector2(56f, 56f);
             var x = UiKit.Text(bg.transform, "X", "X", t.Title.With(color: Color.white, size: 34f, style: FontStyles.Bold), TextAlignmentOptions.Center);
             x.rectTransform.Fill();
-            button = UiKit.Button(bg.gameObject, bg, () => { });
+            button = UiKit.Button(bg.gameObject, bg);
         }
         rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
         rt.pivot = new Vector2(0.5f, 0.5f);
@@ -892,7 +875,40 @@ internal sealed class NativeStatsMenu
         var root = UiKit.Rect("Rivals", panel).Fill();
         _rivalsRoot = root.gameObject;
 
-        // Callout cards.
+        BuildCards(root);
+        BuildSearch(root);
+        float countX = ControlsX + SearchW + 20f;
+        _rivalsCount = UiKit.Text(root, "Count", "", t.Row.With(color: t.Muted, size: 22f, style: FontStyles.Normal), TextAlignmentOptions.Left, 12f);
+        _rivalsCount.rectTransform.At(countX, ControlsY, RangeX0 - 20f - countX, ControlH);
+
+        var header = UiKit.Rect("Rivals header", root).At(0f, RivalsHeaderY, RightW - ScrollbarW, RivalsHeaderH);
+        for (int i = 0; i < StatsModel.RivalColumns.Length; i++)
+        {
+            int column = i;
+            float x = i == 0 ? 104f : RivalColX0 + (i - 1) * RivalColW;
+            float w = i == 0 ? RivalColX0 - 120f : RivalColW;
+            var hit = UiKit.Image(header, "Sort " + StatsModel.RivalColumns[i], new SpriteStyle(null, new Color(1f, 1f, 1f, 0f)), raycast: true);
+            hit.rectTransform.At(x, 0f, w, RivalsHeaderH);
+            var label = UiKit.Text(hit.transform, "Label", StatsModel.RivalColumns[i], t.ColumnHeader.With(size: Mathf.Min(t.ColumnHeader.Size, 24f)),
+                i == 0 ? TextAlignmentOptions.Left : TextAlignmentOptions.Center, 12f);
+            label.rectTransform.Fill();
+            _rivalHeaders.Add(label);
+            Hook(UiKit.Button(hit.gameObject, hit), () =>
+            {
+                StatsModel.SortRivalsBy(column);
+                _dirty = true;
+            });
+        }
+
+        _rivalsContent = BuildScroll(root, "Rivals list", RivalsY, PanelH - RivalsY - FooterH, out var viewport);
+        _rivalsEmpty = UiKit.Text(viewport, "Empty", "", t.Row.With(color: t.Muted, style: FontStyles.Normal), TextAlignmentOptions.Center, 14f);
+        _rivalsEmpty.rectTransform.Fill(20f, 20f, 20f, 20f);
+    }
+
+    /// <summary>The three callout cards under the control row (filled by <see cref="FillCard"/>).</summary>
+    private void BuildCards(RectTransform root)
+    {
+        var t = _theme;
         string[] titles = { "Nemesis", "Favourite victim", "Closest rivalry" };
         Color[] colors = { t.Received, t.Dealt, t.TabColors[1] };
         float cardW = (RightW - 72f - 2f * CardGap) / 3f;
@@ -921,34 +937,6 @@ internal sealed class NativeStatsMenu
             if (HasCapLine(name)) name.alignment = TextAlignmentOptions.CaplineLeft; // cap-height centre on lineMid
             _cards.Add(new Card { Root = bg.gameObject, AvatarSlot = avatarSlot, Name = name, Tally = tally, Background = cardColor });
         }
-
-        BuildSearch(root);
-        float countX = ControlsX + SearchW + 20f;
-        _rivalsCount = UiKit.Text(root, "Count", "", t.Row.With(color: t.Muted, size: 22f, style: FontStyles.Normal), TextAlignmentOptions.Left, 12f);
-        _rivalsCount.rectTransform.At(countX, ControlsY, RangeX0 - 20f - countX, ControlH);
-
-        var header = UiKit.Rect("Rivals header", root).At(0f, RivalsHeaderY, RightW - ScrollbarW, RivalsHeaderH);
-        for (int i = 0; i < StatsModel.RivalColumns.Length; i++)
-        {
-            int column = i;
-            float x = i == 0 ? 104f : RivalColX0 + (i - 1) * RivalColW;
-            float w = i == 0 ? RivalColX0 - 120f : RivalColW;
-            var hit = UiKit.Image(header, "Sort " + StatsModel.RivalColumns[i], new SpriteStyle(null, new Color(1f, 1f, 1f, 0f)), raycast: true);
-            hit.rectTransform.At(x, 0f, w, RivalsHeaderH);
-            var label = UiKit.Text(hit.transform, "Label", StatsModel.RivalColumns[i], t.ColumnHeader.With(size: Mathf.Min(t.ColumnHeader.Size, 24f)),
-                i == 0 ? TextAlignmentOptions.Left : TextAlignmentOptions.Center, 12f);
-            label.rectTransform.Fill();
-            _rivalHeaders.Add(label);
-            Hook(UiKit.Button(hit.gameObject, hit, () => { }), () =>
-            {
-                StatsModel.SortRivalsBy(column);
-                _dirty = true;
-            });
-        }
-
-        _rivalsContent = BuildScroll(root, "Rivals list", RivalsY, PanelH - RivalsY - FooterH, out var viewport);
-        _rivalsEmpty = UiKit.Text(viewport, "Empty", "", t.Row.With(color: t.Muted, style: FontStyles.Normal), TextAlignmentOptions.Center, 14f);
-        _rivalsEmpty.rectTransform.Fill(20f, 20f, 20f, 20f);
     }
 
     /// <summary>Search box (TMP_InputField). While it is selected InputGuard reports "typing", so K doesn't toggle.</summary>
@@ -1051,7 +1039,7 @@ internal sealed class NativeStatsMenu
         bg.rectTransform.At(x, y, w, h);
         var label = UiKit.Text(bg.transform, "Label", text, t.Pill.With(size: Mathf.Min(t.Pill.Size, 24f)), TextAlignmentOptions.Center, 12f);
         label.rectTransform.Fill(10f, 0f, 10f, 0f);
-        Hook(UiKit.Button(bg.gameObject, bg, () => { }), action);
+        Hook(UiKit.Button(bg.gameObject, bg), action);
         return (bg, label);
     }
 
@@ -1212,7 +1200,7 @@ internal sealed class NativeStatsMenu
             t.HolesPlayed.ToString(),
             t.MatchesFinished.ToString(),
         };
-        for (int i = 0; i < _pillValues.Count && i < values.Length; i++) _pillValues[i].text = values[i];
+        for (int i = 0; i < values.Length; i++) _pillValues[i].text = values[i];
         if (_matchesPlayedItem != null) _matchesPlayedItem.SetActive(StatsModel.Range != StatsRange.Match);
 
         UpdateLeftAvatar();
@@ -1304,7 +1292,6 @@ internal sealed class NativeStatsMenu
     private const float TallySmall = 0.62f;
 
     private (float Digit, float Dash)? _tallyMetrics;
-    private bool _tallyMetricsLogged;
 
     private static string Em(float v) => v.ToString("0.###", CultureInfo.InvariantCulture) + "em";
 
@@ -1318,7 +1305,6 @@ internal sealed class NativeStatsMenu
         if (_tallyMetrics is { } cached) return cached;
         float digit = 0.36f, dash = 0.26f;
         bool exact = false;
-        string source = "defaults";
         try
         {
             var font = text.font;
@@ -1326,8 +1312,8 @@ internal sealed class NativeStatsMenu
             {
                 var face = font.faceInfo;
                 float em = face.pointSize > 0 ? face.scale / face.pointSize : 0f;
-                if (GlyphMid(font, '0', out float d)) { digit = d; exact = true; source = "glyphs"; }
-                else if (em > 0f && face.capLine > 0f) { digit = face.capLine / 2f * em; source = "face info"; }
+                if (GlyphMid(font, '0', out float d)) { digit = d; exact = true; }
+                else if (em > 0f && face.capLine > 0f) digit = face.capLine / 2f * em;
                 if (GlyphMid(font, '–', out float e)) dash = e;
                 else if (em > 0f && face.meanLine > 0f) { dash = face.meanLine / 2f * em; exact = false; }
                 else exact = false;
@@ -1338,11 +1324,10 @@ internal sealed class NativeStatsMenu
             Plugin.Log.LogDebug($"Tally metrics unavailable ({e.Message}); using typical values.");
         }
         var result = (digit, dash);
-        if (exact) _tallyMetrics = result; // else retried next time (dynamic fonts add glyphs on first use)
-        if (!_tallyMetricsLogged && exact)
+        if (exact) // else retried next time (dynamic fonts add glyphs on first use)
         {
-            _tallyMetricsLogged = true;
-            Plugin.Log.LogDebug($"Rivals card tally: digit middle {digit:0.###} em, dash middle {dash:0.###} em ({source}).");
+            _tallyMetrics = result;
+            Plugin.Log.LogDebug($"Rivals card tally: digit middle {digit:0.###} em, dash middle {dash:0.###} em (glyphs).");
         }
         return result;
     }
@@ -1366,21 +1351,10 @@ internal sealed class NativeStatsMenu
         return false;
     }
 
-    private static bool HasCapLine(TMP_Text text)
-    {
-        try
-        {
-            return text.font != null && text.font.faceInfo.capLine > 0f;
-        }
-        catch (Exception)
-        {
-            return false;
-        }
-    }
+    private static bool HasCapLine(TMP_Text text) => text.font != null && text.font.faceInfo.capLine > 0f;
 
     private void FillCard(int index, StatsModel.RivalRow? r, float youScale, float themScale)
     {
-        if (index >= _cards.Count) return;
         var card = _cards[index];
         card.Root.SetActive(r != null);
         if (r == null) return;
@@ -1413,7 +1387,6 @@ internal sealed class NativeStatsMenu
 
     private void RefreshLobby(StatsView view)
     {
-        var t = _theme;
         for (int i = 0; i < _cellButtons.Count; i++) StyleToggle(_cellButtons[i], i == (int)StatsModel.Cells);
         bool shading = _gridShading.Value;
         _shadingLabel.text = shading ? "Shading: On" : "Shading: Off";
@@ -1467,24 +1440,7 @@ internal sealed class NativeStatsMenu
         var dividerColor = Color.Lerp(t.Panel.Color, t.Muted, 0.6f);
         var totalTint = TotalRowTint(t);
         Color RowColor(int r) => r == n ? totalTint : _lobby[r].IsLocal ? t.LocalRow : t.RowColors[r % t.RowColors.Length];
-
-        // Values, totals (within this lobby) and the heat scale (max off-diagonal value in this view; totals unshaded).
-        var kos = new int[slots, slots];
-        var elims = new int[slots, slots];
-        int max = 0;
-        for (int r = 0; r < n; r++)
-        for (int c = 0; c < n; c++)
-        {
-            if (r == c) continue;
-            var (k, e) = StatsModel.Cell(view, _lobby[r], _lobby[c]);
-            kos[r, c] = k;
-            elims[r, c] = e;
-            kos[r, n] += k;  // attacker's total over all victims
-            elims[r, n] += e;
-            kos[n, c] += k;  // victim's total over all attackers
-            elims[n, c] += e;
-            max = Mathf.Max(max, StatsModel.HeatValue(k, e));
-        }
+        int max = GridValues(view, n, out var kos, out var elims);
 
         // Fonts and avatars follow the row height: at the max size the names roughly match the cell numbers.
         // auto-size (min 8) shrinks the numbers further for long values; names shrink (min 12) only when they don't fit.
@@ -1522,46 +1478,14 @@ internal sealed class NativeStatsMenu
         // otherwise auto-shrink below the font of the player cells (their 90th-percentile width); the grid itself
         // keeps its size.
         var (playerW, totalW) = FitTotalColumn(n, cellW, numberSize, kos, elims);
-        float totalX = nameW + n * playerW + TotalGap;      // left edge of the Total column
-        float dividerX = nameW + n * playerW + TotalGap / 2f - DividerW / 2f;
-        float gridW = totalX + totalW + 12f;
-        float ColX(int c) => c == n ? totalX : nameW + c * playerW;
-        float ColW(int c) => c == n ? totalW : playerW;
+        var cols = new GridColumns(n, nameW, playerW, totalW);
+        float gridW = cols.Width, dividerX = cols.DividerX;
 
         float x0 = Mathf.Max(0f, Mathf.Floor((RightW - gridW - ScrollbarW) / 2f));
-        const float y0 = MatrixHeaderY;
-        _matrixHeader.At(x0, y0, gridW, MatrixHeaderH);
-        _matrixArea.At(x0, y0 + MatrixHeaderH, gridW + ScrollbarW, rowsH);
+        _matrixHeader.At(x0, MatrixHeaderY, gridW, MatrixHeaderH);
+        _matrixArea.At(x0, MatrixHeaderY + MatrixHeaderH, gridW + ScrollbarW, rowsH);
         _matrixContent.anchoredPosition = Vector2.zero;
-
-        // Header: avatar above the name, both sized like the row headers (the header height is fixed).
-        var corner = UiKit.Text(_matrixHeader, "Corner", "attacker \\ victim", t.ColumnHeader.With(size: 20f, style: FontStyles.Normal),
-            TextAlignmentOptions.BottomLeft, 12f);
-        corner.color = t.Muted;
-        corner.rectTransform.At(36f, 0f, nameW - 46f, MatrixHeaderH - 8f);
-        const float headNameY = 42f;
-        float headAvatarH = Mathf.Round(Mathf.Lerp(36f, 40f, Mathf.InverseLerp(GridCellMin, GridCellMax, playerW)));
-        float headAvatarW = Mathf.Min(Mathf.Round(64f * headAvatarH / 44f), playerW - 8f);
-        for (int c = 0; c <= n; c++)
-        {
-            bool total = c == n;
-            float x = ColX(c), w = ColW(c);
-            var head = UiKit.Image(_matrixHeader, "Head", new SpriteStyle(UiKit.RoundedSprite, highlight));
-            head.rectTransform.At(x + 3f, 0f, w - 6f, MatrixHeaderH - 2f);
-            head.enabled = false;
-            _colHeads.Add(head);
-            if (total)
-            {
-                UiKit.Text(_matrixHeader, "Total", "Total", headerStyle.With(style: FontStyles.Bold), TextAlignmentOptions.Center, 11f)
-                    .rectTransform.At(x + 2f, headNameY, w - 4f, MatrixHeaderH - headNameY - 2f);
-                continue;
-            }
-            var p = _lobby[c];
-            Avatar(_matrixHeader, p.Icon, x + (w - headAvatarW) / 2f, headNameY - 1f - headAvatarH, headAvatarW, headAvatarH);
-            UiKit.Text(_matrixHeader, "Name", Escape(p.Name), headerStyle, TextAlignmentOptions.Center, 11f)
-                .rectTransform.At(x + 2f, headNameY, w - 4f, MatrixHeaderH - headNameY - 2f);
-        }
-        Divider(_matrixHeader, dividerX, 0f, DividerW, MatrixHeaderH, dividerColor);
+        BuildGridHeader(cols, headerStyle, highlight, dividerColor);
 
         _gridRings = new Image?[slots, slots];
         for (int r = 0; r <= n; r++)
@@ -1600,7 +1524,7 @@ internal sealed class NativeStatsMenu
                 bool totalCol = c == n;
                 if (totalRow && totalCol) continue; // corner stays blank
                 var cell = UiKit.Image(row, "Cell", new SpriteStyle(UiKit.RoundedSprite, new Color(1f, 1f, 1f, 0f)));
-                cell.rectTransform.At(ColX(c) + 3f, top + 3f, ColW(c) - 6f, rowH - 6f);
+                cell.rectTransform.At(cols.X(c) + 3f, top + 3f, cols.W(c) - 6f, rowH - 6f);
                 _cellRects.Add((cell.rectTransform, r, c));
                 string text = "";
                 var ink = t.Row.Color;
@@ -1631,6 +1555,85 @@ internal sealed class NativeStatsMenu
                 label.rectTransform.Fill(CellPadX, 2f, CellPadX, 2f);
             }
         }
+    }
+
+    /// <summary>
+    /// Knockouts and eliminations per (attacker row, victim column) of the lobby, with each row's total in column n and
+    /// each column's total in row n. Returns the heat scale: the largest off-diagonal value (totals are never shaded).
+    /// </summary>
+    private int GridValues(StatsView view, int n, out int[,] kos, out int[,] elims)
+    {
+        kos = new int[n + 1, n + 1];
+        elims = new int[n + 1, n + 1];
+        int max = 0;
+        for (int r = 0; r < n; r++)
+        for (int c = 0; c < n; c++)
+        {
+            if (r == c) continue;
+            var (k, e) = StatsModel.Cell(view, _lobby[r], _lobby[c]);
+            kos[r, c] = k;
+            elims[r, c] = e;
+            kos[r, n] += k;  // attacker's total over all victims
+            elims[r, n] += e;
+            kos[n, c] += k;  // victim's total over all attackers
+            elims[n, c] += e;
+            max = Mathf.Max(max, StatsModel.HeatValue(k, e));
+        }
+        return max;
+    }
+
+    /// <summary>Lobby grid columns, left to right: names, n players, the divider gap, then the Total column (index n).</summary>
+    private readonly struct GridColumns
+    {
+        public readonly int N;
+        public readonly float NameW, PlayerW, TotalW;
+
+        public GridColumns(int n, float nameW, float playerW, float totalW)
+        {
+            N = n;
+            NameW = nameW;
+            PlayerW = playerW;
+            TotalW = totalW;
+        }
+
+        public float TotalX => NameW + N * PlayerW + TotalGap;
+        public float DividerX => NameW + N * PlayerW + TotalGap / 2f - DividerW / 2f;
+        public float Width => TotalX + TotalW + 12f;
+        public float X(int c) => c == N ? TotalX : NameW + c * PlayerW;
+        public float W(int c) => c == N ? TotalW : PlayerW;
+    }
+
+    /// <summary>Column headers: avatar above the name, both sized like the row headers (the header height is fixed).</summary>
+    private void BuildGridHeader(in GridColumns cols, TextStyle headerStyle, Color highlight, Color dividerColor)
+    {
+        var t = _theme;
+        int n = cols.N;
+        var corner = UiKit.Text(_matrixHeader, "Corner", "attacker \\ victim", t.ColumnHeader.With(size: 20f, style: FontStyles.Normal),
+            TextAlignmentOptions.BottomLeft, 12f);
+        corner.color = t.Muted;
+        corner.rectTransform.At(36f, 0f, cols.NameW - 46f, MatrixHeaderH - 8f);
+        const float headNameY = 42f;
+        float headAvatarH = Mathf.Round(Mathf.Lerp(36f, 40f, Mathf.InverseLerp(GridCellMin, GridCellMax, cols.PlayerW)));
+        float headAvatarW = Mathf.Min(Mathf.Round(64f * headAvatarH / 44f), cols.PlayerW - 8f);
+        for (int c = 0; c <= n; c++)
+        {
+            float x = cols.X(c), w = cols.W(c);
+            var head = UiKit.Image(_matrixHeader, "Head", new SpriteStyle(UiKit.RoundedSprite, highlight));
+            head.rectTransform.At(x + 3f, 0f, w - 6f, MatrixHeaderH - 2f);
+            head.enabled = false;
+            _colHeads.Add(head);
+            if (c == n)
+            {
+                UiKit.Text(_matrixHeader, "Total", "Total", headerStyle.With(style: FontStyles.Bold), TextAlignmentOptions.Center, 11f)
+                    .rectTransform.At(x + 2f, headNameY, w - 4f, MatrixHeaderH - headNameY - 2f);
+                continue;
+            }
+            var p = _lobby[c];
+            Avatar(_matrixHeader, p.Icon, x + (w - headAvatarW) / 2f, headNameY - 1f - headAvatarH, headAvatarW, headAvatarH);
+            UiKit.Text(_matrixHeader, "Name", Escape(p.Name), headerStyle, TextAlignmentOptions.Center, 11f)
+                .rectTransform.At(x + 2f, headNameY, w - 4f, MatrixHeaderH - headNameY - 2f);
+        }
+        Divider(_matrixHeader, cols.DividerX, 0f, DividerW, MatrixHeaderH, dividerColor);
     }
 
     /// <summary>
@@ -1745,9 +1748,7 @@ internal sealed class NativeStatsMenu
     /// <summary>Over a cell whose value is abbreviated (1000+), a small tooltip above it shows the exact numbers.</summary>
     private void UpdateTooltip(int r, int c)
     {
-        var exactValues = _cellExact;
-        string? exact = exactValues != null && r >= 0 && c >= 0 && r < exactValues.GetLength(0) && c < exactValues.GetLength(1)
-            ? exactValues[r, c] : null;
+        string? exact = _cellExact != null && r >= 0 ? _cellExact[r, c] : null;
         RectTransform? cellRect = null;
         if (exact != null)
         {
@@ -1803,7 +1804,7 @@ internal sealed class NativeStatsMenu
     private void Mark(int r, int c, bool on)
     {
         var rings = _gridRings;
-        if (rings == null || r < 0 || c < 0 || r >= rings.GetLength(0) || c >= rings.GetLength(1)) return;
+        if (rings == null || r < 0) return;
         void Ring(int a, int b)
         {
             var img = rings[a, b];
@@ -1817,8 +1818,8 @@ internal sealed class NativeStatsMenu
             Ring(r, n); // the attacker's total
             Ring(n, c); // the victim's total
         }
-        if (r < _rowHeads.Count && _rowHeads[r] != null) _rowHeads[r].enabled = on;
-        if (c < _colHeads.Count && _colHeads[c] != null) _colHeads[c].enabled = on;
+        _rowHeads[r].enabled = on;
+        _colHeads[c].enabled = on;
     }
 
     /// <summary>Hover tracking by hit-testing (works whether or not the EventSystem delivers pointer events).</summary>
@@ -1885,7 +1886,7 @@ internal sealed class NativeStatsMenu
     private void Avatar(Transform parent, Sprite? icon, float x, float y, float w, float h)
     {
         var t = _theme;
-        if (icon == null) icon = t.DefaultAvatar != null ? t.DefaultAvatar : null;
+        if (icon == null) icon = t.DefaultAvatar;
         if (t.AvatarTemplate != null && t.AvatarImagePath != null)
         {
             try

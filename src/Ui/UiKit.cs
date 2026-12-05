@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
-using UnityEngine.Events;
 using UnityEngine.UI;
 
 namespace BonkBook.Ui;
@@ -56,7 +55,6 @@ internal struct SpriteStyle
     public Image.Type Type;
     public float PixelsPerUnitMultiplier;
     public Color Color;
-    public Material? Material;
 
     public SpriteStyle(Sprite? sprite, Color color)
     {
@@ -64,9 +62,12 @@ internal struct SpriteStyle
         Type = sprite != null && sprite.border != Vector4.zero ? Image.Type.Sliced : Image.Type.Simple;
         PixelsPerUnitMultiplier = 1f;
         Color = color;
-        Material = null;
     }
 
+    /// <summary>
+    /// Copy sprite, slicing and colour from a game image. Not its material: custom UI materials (soft masks etc.) depend
+    /// on their hierarchy; the default material is fine.
+    /// </summary>
     public static bool TryFrom(Image? img, ref SpriteStyle style)
     {
         if (img == null || img.sprite == null) return false;
@@ -74,8 +75,6 @@ internal struct SpriteStyle
         style.Type = img.type;
         style.PixelsPerUnitMultiplier = img.pixelsPerUnitMultiplier;
         style.Color = img.color;
-        // Custom UI materials (soft masks etc.) depend on their hierarchy; the default material is fine.
-        style.Material = null;
         return true;
     }
 
@@ -85,7 +84,6 @@ internal struct SpriteStyle
         img.type = Sprite != null ? Type : Image.Type.Simple;
         img.pixelsPerUnitMultiplier = PixelsPerUnitMultiplier > 0f ? PixelsPerUnitMultiplier : 1f;
         img.color = tint ?? Color;
-        if (Material != null) img.material = Material;
     }
 }
 
@@ -161,7 +159,8 @@ internal static class UiKit
         return t;
     }
 
-    public static Button Button(GameObject go, Graphic target, UnityAction onClick)
+    /// <summary>A plain button on <paramref name="go"/>; its click handler is set by the caller.</summary>
+    public static Button Button(GameObject go, Graphic target)
     {
         var b = go.AddComponent<Button>();
         b.targetGraphic = target;
@@ -173,21 +172,20 @@ internal static class UiKit
         colors.fadeDuration = 0.06f;
         b.colors = colors;
         b.navigation = new Navigation { mode = Navigation.Mode.None };
-        b.onClick.AddListener(onClick);
         return b;
     }
 
-    public static LayoutElement Layout(GameObject go, float prefW = -1f, float prefH = -1f, float flexW = -1f, float flexH = -1f)
+    /// <summary>Height for a vertical layout: fixed (<paramref name="prefH"/>, also the minimum) and/or flexible.</summary>
+    public static void Layout(GameObject go, float prefH = -1f, float flexH = -1f)
     {
         var le = go.GetComponent<LayoutElement>();
         if (le == null) le = go.AddComponent<LayoutElement>();
-        le.preferredWidth = prefW;
+        le.preferredWidth = -1f;
         le.preferredHeight = prefH;
-        le.minWidth = prefW;
+        le.minWidth = -1f;
         le.minHeight = prefH;
-        le.flexibleWidth = flexW;
+        le.flexibleWidth = -1f;
         le.flexibleHeight = flexH;
-        return le;
     }
 
     public static void DestroyChildren(Transform t)

@@ -12,12 +12,11 @@ namespace BonkBook;
 /// Steamworks, initialised by the game). Only ever touches <see cref="FileName"/>. The game's cloud quota is small and
 /// shared with its own saves, so our file is capped at <see cref="MaxFileBytes"/> and never written if that would leave
 /// less than <see cref="GameReserveBytes"/> free. Every failure is logged once and the mod carries on with the local file.
-/// Never used in Debug builds.
+/// Off while the Debug build's debug keys are on.
 /// </summary>
 public sealed class SteamCloud
 {
-    /// <summary>gzip-compressed compact JSON.</summary>
-    public const string FileName = "BonkBook.json.gz";
+    public const string FileName = "BonkBook.json.gz"; // gzip-compressed compact JSON
 
     public const long MaxFileBytes = 256 * 1024;
     public const long GameReserveBytes = 256 * 1024;
@@ -181,9 +180,8 @@ public sealed class SteamCloud
         return ms.ToArray();
     }
 
-    /// <summary>gzip-compressed UTF-8 JSON.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static string Decode(byte[] data)
+    private static string Decode(byte[] data)
     {
         using var gz = new GZipStream(new MemoryStream(data), CompressionMode.Decompress);
         using var reader = new StreamReader(gz, Encoding.UTF8);

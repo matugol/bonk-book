@@ -13,19 +13,18 @@ internal sealed class StatsMenu
 {
     internal static StatsMenu? Instance { get; private set; }
 
+    private readonly Transform _host;
     private readonly ConfigEntry<bool> _gridShading;
     private NativeStatsMenu? _native;
-    private Transform? _host;
     private bool _broken;
     private int _escapeFrame = -1;
 
-    public StatsMenu(ConfigEntry<bool> gridShading)
+    public StatsMenu(Transform host, ConfigEntry<bool> gridShading)
     {
+        _host = host;
         _gridShading = gridShading;
         Instance = this;
     }
-
-    public void AttachHost(Transform host) => _host = host;
 
     public bool Visible => _native != null && _native.Visible;
 
@@ -43,12 +42,12 @@ internal sealed class StatsMenu
 
     public void Open()
     {
-        if (_broken || _host == null) return;
+        if (_broken) return;
         try
         {
             StatsModel.OnOpen();
             _native ??= new NativeStatsMenu(_host, _gridShading);
-            _native.Open(); // false (logged) while the game's UI assets are not loaded yet; the next press retries
+            _native.Open(); // does nothing (logged) while the game's UI font is not loaded yet; the next press retries
         }
         catch (Exception e)
         {

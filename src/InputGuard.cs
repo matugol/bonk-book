@@ -6,9 +6,7 @@ using UnityEngine.EventSystems;
 
 namespace BonkBook;
 
-/// <summary>
-/// Decides whether the window toggle key should be ignored because the user is typing.
-/// </summary>
+/// <summary>Decides whether the window toggle key should be ignored because the user is typing.</summary>
 internal static class InputGuard
 {
     private static bool _gameFlagsBroken;
@@ -34,25 +32,13 @@ internal static class InputGuard
             }
         }
 
-        try
-        {
-            var es = EventSystem.current;
-            if (es != null)
-            {
-                var go = es.currentSelectedGameObject;
-                if (go != null)
-                {
-                    if (go.TryGetComponent<TMP_InputField>(out var tmp) && tmp.isActiveAndEnabled && tmp.interactable)
-                        return $"text field '{go.name}' selected";
-                    if (go.TryGetComponent<UnityEngine.UI.InputField>(out var legacy) && legacy.isActiveAndEnabled && legacy.interactable)
-                        return $"text field '{go.name}' selected";
-                }
-            }
-        }
-        catch (Exception e)
-        {
-            Plugin.Log.LogDebug($"EventSystem focus check failed: {e.Message}");
-        }
+        // A uGUI text field is selected (lobby name, player report, the menu's own search box...).
+        var es = EventSystem.current;
+        var go = es != null ? es.currentSelectedGameObject : null;
+        if (go == null) return null;
+        if ((go.TryGetComponent<TMP_InputField>(out var tmp) && tmp.isActiveAndEnabled && tmp.interactable) ||
+            (go.TryGetComponent<UnityEngine.UI.InputField>(out var legacy) && legacy.isActiveAndEnabled && legacy.interactable))
+            return $"text field '{go.name}' selected";
         return null;
     }
 

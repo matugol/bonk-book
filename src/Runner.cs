@@ -23,15 +23,13 @@ internal sealed class Runner : MonoBehaviour
     private bool _inputBlockedByUs;
     private bool _inputBlockingBroken;
 
-    internal static Runner Create(ConfigEntry<Key> toggleKey, StatsMenu menu)
+    internal static void Create(ConfigEntry<Key> toggleKey, ConfigEntry<bool> gridShading)
     {
         var go = new GameObject("BonkBook.Runner") { hideFlags = HideFlags.HideAndDontSave };
         DontDestroyOnLoad(go);
         var runner = go.AddComponent<Runner>();
         runner._toggleKey = toggleKey;
-        runner._menu = menu;
-        menu.AttachHost(go.transform);
-        return runner;
+        runner._menu = new StatsMenu(go.transform, gridShading);
     }
 
     private void Update()
@@ -84,8 +82,7 @@ internal sealed class Runner : MonoBehaviour
         try
         {
             if (_cursorHandlingBroken) return;
-            bool want = _menu.Visible;
-            if (want)
+            if (_menu.Visible)
             {
                 // Re-assert every frame: the game's full-screen messages clear the flag when they close.
                 if (!CursorManager.isCursorForceUnlocked)
@@ -122,8 +119,7 @@ internal sealed class Runner : MonoBehaviour
         if (_inputBlockingBroken) return;
         try
         {
-            bool want = _menu.Visible;
-            if (want)
+            if (_menu.Visible)
             {
                 // Re-assert every frame in case something else cleared the flag while we are open.
                 if (!InputModeHas(InputMode.Paused))
@@ -158,13 +154,13 @@ internal sealed class Runner : MonoBehaviour
 
     private void LateUpdate() => _menu.LateTick();
 
-    private void OnApplicationQuit() => Plugin.Tracker?.SaveIfDirty();
+    private void OnApplicationQuit() => Plugin.Tracker.SaveIfDirty();
 
     private void OnDestroy()
     {
         try { ReleaseInputBlock(); }
         catch (Exception e) { Plugin.Log.LogWarning($"Could not restore game input: {e.Message}"); }
-        Plugin.Tracker?.SaveIfDirty();
+        Plugin.Tracker.SaveIfDirty();
         Plugin.Shutdown();
     }
 }

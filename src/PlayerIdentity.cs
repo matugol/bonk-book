@@ -46,14 +46,8 @@ internal static class PlayerIdentity
 
     private sealed class PendingPlayer
     {
-        public PendingPlayer(PlayerInfo player, string key)
-        {
-            Player = player;
-            Key = key;
-        }
-
-        public readonly PlayerInfo Player;
-        public string Key;
+        public PlayerInfo Player = null!;
+        public string Key = "";
     }
 
     /// <summary>guid → last seen identity, for players who leave before/after an event. Valid for one lobby only.</summary>
@@ -87,13 +81,7 @@ internal static class PlayerIdentity
     public static bool TryGetPlayer(ulong guid, out PlayerInfo? info)
     {
         info = null;
-        if (guid == 0) return false;
-        if (GameManager.TryFindPlayerByGuid(guid, out var found) && found != null)
-        {
-            info = found;
-            return true;
-        }
-        return false;
+        return guid != 0 && GameManager.TryFindPlayerByGuid(guid, out info) && info != null;
     }
 
     /// <summary>Resolve a guid to the best key currently available.</summary>
@@ -124,7 +112,7 @@ internal static class PlayerIdentity
     {
         EnsureCacheOwner();
         var local = GameManager.LocalPlayerInfo;
-        if (local != null) Observe(local.PlayerId.Guid, local);
+        if (local != null && local.PlayerId != null) Observe(local.PlayerId.Guid, local);
 
         var remotes = GameManager.RemotePlayers;
         if (remotes == null) return;
@@ -193,7 +181,7 @@ internal static class PlayerIdentity
     {
         foreach (var p in Pending)
             if (p.Player == info) { p.Key = key; return; }
-        Pending.Add(new PendingPlayer(info, key));
+        Pending.Add(new PendingPlayer { Player = info, Key = key });
     }
 
     private static void EnsureCacheOwner()
@@ -214,26 +202,22 @@ internal static class PlayerIdentity
             ByGuid[guid] = entry;
         }
 
-        ProductUserId? puid = null;
         try
         {
-            puid = info.PlayerId != null ? info.PlayerId.EosProductUserId : null;
-            if (puid != null && !puid.IsValid()) puid = null;
+            var puid = info.PlayerId != null ? info.PlayerId.EosProductUserId : null;
+            if (puid != null && puid.IsValid())
+            {
+                var s = puid.ToString();
+                if (!string.IsNullOrEmpty(s))
+                {
+                    entry.Puid = puid;
+                    entry.PuidString = s;
+                }
+            }
         }
         catch (Exception e)
         {
             Plugin.Log.LogDebug($"Could not read EOS product user id for guid {guid}: {e.Message}");
-            puid = null;
-        }
-
-        if (puid != null)
-        {
-            var s = puid.ToString();
-            if (!string.IsNullOrEmpty(s))
-            {
-                entry.Puid = puid;
-                entry.PuidString = s;
-            }
         }
 
         var name = GetName(guid, info);

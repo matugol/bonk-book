@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
-using System.Text;
 using System.Text.RegularExpressions;
 using BepInEx;
 using BepInEx.Configuration;
@@ -28,9 +27,8 @@ public class StatTotals
     /// <summary>The game's "matches" are individual holes: counted once per hole that reaches tee-off.</summary>
     public int HolesPlayed { get; set; }
     /// <summary>
-    /// Courses (what the menu calls matches) you played to the end: counted at the course end RPC, like
-    /// <see cref="OpponentStats.MatchesTogether"/>; abandoned courses don't count. Since 0.6.1 (older data = 0). Not
-    /// called MatchesPlayed: files before 0.6.0 used that name for the holes count.
+    /// Courses (what the menu calls matches) you played to the end, counted at the course end RPC; abandoned courses
+    /// don't count. Not called MatchesPlayed: older files used that name for the holes count.
     /// </summary>
     public int MatchesFinished { get; set; }
 
@@ -119,7 +117,6 @@ public class StatsView
     /// <summary>Last known display name per identity key, for keys seen in <see cref="Pairs"/>.</summary>
     public Dictionary<string, string> Names { get; set; } = new();
 
-    [JsonIgnore]
     private Dictionary<(string, string), PairStats>? _pairIndex;
 
     private Dictionary<(string, string), PairStats> PairIndex
@@ -133,16 +130,21 @@ public class StatsView
 
     public PairStats GetPair(in ResolvedPlayer attacker, in ResolvedPlayer victim)
     {
-        var id = (attacker.Key, victim.Key);
-        if (!PairIndex.TryGetValue(id, out var p))
-        {
-            p = new PairStats { Attacker = attacker.Key, Victim = victim.Key };
-            Pairs.Add(p);
-            PairIndex[id] = p;
-        }
+        var p = GetOrAddPair(attacker.Key, victim.Key);
         p.LastSeenUtc = DateTime.UtcNow;
         Names[attacker.Key] = attacker.Name;
         Names[victim.Key] = victim.Name;
+        return p;
+    }
+
+    private PairStats GetOrAddPair(string attacker, string victim)
+    {
+        if (!PairIndex.TryGetValue((attacker, victim), out var p))
+        {
+            p = new PairStats { Attacker = attacker, Victim = victim };
+            Pairs.Add(p);
+            PairIndex[(attacker, victim)] = p;
+        }
         return p;
     }
 
@@ -241,13 +243,7 @@ public class StatsView
         foreach (var p in other.Pairs)
         {
             if (p == null || string.IsNullOrEmpty(p.Attacker) || string.IsNullOrEmpty(p.Victim)) continue;
-            if (!PairIndex.TryGetValue((p.Attacker, p.Victim), out var mine))
-            {
-                mine = new PairStats { Attacker = p.Attacker, Victim = p.Victim };
-                Pairs.Add(mine);
-                PairIndex[(p.Attacker, p.Victim)] = mine;
-            }
-            mine.Add(p);
+            GetOrAddPair(p.Attacker, p.Victim).Add(p);
         }
         foreach (var kv in other.Names)
             if (!string.IsNullOrEmpty(kv.Value)) Names[kv.Key] = kv.Value; // this launch's names are the newest
@@ -307,7 +303,6 @@ public partial class KnockoutTracker
     private const float SaveIntervalSeconds = 5f;
     private const float IdentityPollSeconds = 2f;
 
-    /// <summary>Normal stats file.</summary>
     public static readonly string DefaultSavePath =
         Path.Combine(Paths.ConfigPath, MyPluginInfo.PLUGIN_GUID + ".stats.json");
 
@@ -325,22 +320,24 @@ public partial class KnockoutTracker
     /// <summary>A course is being played (see <see cref="UpdateCourseState"/>).</summary>
     public bool CourseActive { get; private set; }
 
+    /// <summary>"This match" is available: a course is active (Debug build: or Ctrl+F7 filled sample match data).</summary>
 #if DEBUG
-    /// <summary>True while a course is active (Debug build: also after Ctrl+F7 filled sample match data).</summary>
     public bool InMatch => CourseActive || _debugMatch;
 #else
-    /// <summary>True while a course is active.</summary>
     public bool InMatch => CourseActive;
 #endif
 
-    /// <summary>Incremented on every change; lets the UI cache sorted lists.</summary>
+    /// <summary>
+    /// Incremented on every change, including UI-only ones (course start/end) that have nothing to save; the UI and
+    /// the scoreboard column refresh when it moves.
+    /// </summary>
     public int Version { get; private set; }
 
     private bool _dirty;
     private float _lastSaveTime;
 
-    // Steam Cloud (null/off in debug mode). Nothing is written to the cloud before the first reconcile.
-    private readonly SteamCloud? _cloud;
+    // Steam Cloud (off in debug mode). Nothing is written to the cloud before the first reconcile.
+    private readonly SteamCloud _cloud;
     private bool _cloudReconciled;
     private string? _cloudPending;          // newest saved compact JSON not yet written to the cloud (rate limit)
     private float _lastCloudWrite = -1000f;
@@ -356,6 +353,8 @@ public partial class KnockoutTracker
     private float _lastPollTime;
     private bool _matchCounted;
     private bool _holePlayed; // this hole was added to Holes Played (not the driving range)
+    private readonly List<(ulong Guid, ResolvedPlayer Player, bool IsLocal)> _togetherScratch = new();
+    private bool _togetherBroken;
 
     // course lifecycle (see UpdateCourseState)
     private bool _startPending;   // RpcInformStartingCourse seen; Match already reset for it
@@ -366,7 +365,7 @@ public partial class KnockoutTracker
     /// <summary>Recent events (kind, direction+keys, time) for the duplicate filter.</summary>
     private readonly List<(EventKind Kind, string Key, float Time)> _recent = new();
 
-    public KnockoutTracker(string savePath, SteamCloud? cloud = null, ConfigEntry<bool>? cloudSyncedHere = null)
+    public KnockoutTracker(string savePath, SteamCloud cloud, ConfigEntry<bool>? cloudSyncedHere)
     {
         SavePath = savePath;
         _cloud = cloud;
@@ -515,7 +514,7 @@ public partial class KnockoutTracker
         else if ((current is MatchState.TeeOff or MatchState.Ongoing) && !_matchCounted)
         {
             _matchCounted = true;
-            if (SingletonBehaviour<DrivingRangeManager>.HasInstance)
+            if (InDrivingRange())
             {
                 Plugin.Log.LogDebug("Match start ignored: driving range.");
             }
@@ -536,9 +535,6 @@ public partial class KnockoutTracker
             if (_dirty) Save();
         }
     }
-
-    private readonly List<(ulong Guid, ResolvedPlayer Player, bool IsLocal)> _togetherScratch = new();
-    private bool _togetherBroken;
 
     /// <summary>+1 HolesTogether (hole: true) or MatchesTogether for every other player in the lobby right now.</summary>
     private void CountTogether(bool hole)
@@ -574,7 +570,7 @@ public partial class KnockoutTracker
     private static bool CanRecord(EventKind kind, out ulong local)
     {
         local = 0;
-        if (SingletonBehaviour<DrivingRangeManager>.HasInstance)
+        if (InDrivingRange())
         {
             Plugin.Log.LogDebug($"Ignored {kind}: driving range.");
             return false;
@@ -596,26 +592,20 @@ public partial class KnockoutTracker
     {
         float now = Time.realtimeSinceStartup;
         _recent.RemoveAll(e => now - e.Time >= DuplicateWindowSeconds);
-        bool dup = false;
-        for (int i = 0; i < _recent.Count; i++)
+        int i = _recent.FindIndex(e => e.Kind == kind && e.Key == eventKey);
+        if (i < 0)
         {
-            if (_recent[i].Kind == kind && _recent[i].Key == eventKey)
-            {
-                dup = true;
-                _recent[i] = (kind, eventKey, now); // a burst keeps being filtered
-                break;
-            }
+            _recent.Add((kind, eventKey, now));
+            return false;
         }
-        if (!dup) _recent.Add((kind, eventKey, now));
-        if (dup) Plugin.Log.LogDebug($"Ignored duplicate (within {DuplicateWindowSeconds}s): {desc}.");
-        return dup;
+        _recent[i] = (kind, eventKey, now); // a burst keeps being filtered
+        Plugin.Log.LogDebug($"Ignored duplicate (within {DuplicateWindowSeconds}s): {desc}.");
+        return true;
     }
 
-    private static bool AreTeammates(ulong a, ulong b)
-    {
-        return PlayerIdentity.TryGetPlayer(a, out var pa) && PlayerIdentity.TryGetPlayer(b, out var pb)
-               && pa!.IsTeammateOf(pb!, excludeSelf: false);
-    }
+    private static bool AreTeammates(ulong a, ulong b) =>
+        PlayerIdentity.TryGetPlayer(a, out var pa) && PlayerIdentity.TryGetPlayer(b, out var pb)
+        && pa!.IsTeammateOf(pb!, excludeSelf: false);
 
     private void Apply(Action<StatsView> change)
     {
@@ -636,7 +626,7 @@ public partial class KnockoutTracker
         _endedLatch = false;
         ClearDebugMatch();
         CourseActive = false; // becomes true once the course scene is up (UpdateCourseState)
-        Version++; // UI refresh only; nothing to save
+        Version++;
     }
 
     /// <summary>Prefix on CourseManager.UserCode_RpcInformEndingCourse: the course is over, Match data is kept.</summary>
@@ -653,14 +643,14 @@ public partial class KnockoutTracker
         _endedLatch = true;
         _startPending = false;
         ClearDebugMatch();
-        Version++; // UI refresh only; nothing to save
+        Version++;
     }
 
-    private void ResetMatch(string reason)
+    private void ResetMatch(string reason, bool logIfEmpty = true)
     {
         bool hadData = Match.Opponents.Count > 0 || Match.Pairs.Count > 0 || Match.Totals.HolesPlayed > 0;
         Match = new StatsView();
-        if (hadData || reason != "left the lobby") Plugin.Log.LogInfo($"Match stats reset ({reason}).");
+        if (hadData || logIfEmpty) Plugin.Log.LogInfo($"Match stats reset ({reason}).");
     }
 
     /// <summary>
@@ -683,8 +673,8 @@ public partial class KnockoutTracker
                     CourseActive = false;
                     _startPending = _endedLatch = false;
                     ClearDebugMatch();
-                    ResetMatch("left the lobby");
-                    Version++; // UI refresh only; nothing to save
+                    ResetMatch("left the lobby", logIfEmpty: false);
+                    Version++;
                 }
                 return;
             }
@@ -697,7 +687,7 @@ public partial class KnockoutTracker
                 {
                     CourseActive = false;
                     Plugin.Log.LogInfo("Back in the lobby; match stats kept until the next course starts.");
-                    Version++; // UI refresh only; nothing to save
+                    Version++;
                 }
                 return;
             }
@@ -708,7 +698,7 @@ public partial class KnockoutTracker
             if (!_startPending) ResetMatch("joined a course in progress");
             _startPending = false;
             Plugin.Log.LogInfo("Course started: counting 'This match'.");
-            Version++; // UI refresh only; nothing to save
+            Version++;
         }
         catch (Exception e)
         {
@@ -779,7 +769,7 @@ public partial class KnockoutTracker
             }
         }
 
-        if (_cloud != null && _cloud.PollReady(now)) ReconcileCloud();
+        if (_cloud.PollReady(now)) ReconcileCloud();
 
         if (_dirty && now - _lastSaveTime >= SaveIntervalSeconds) Save();
         if (_cloudPending != null) FlushCloud(force: false);
@@ -886,7 +876,7 @@ public partial class KnockoutTracker
         _cloudReconciled = true; // also on failure: never retried, local saves go on as normal
         try
         {
-            var text = _cloud!.ReadText();
+            var text = _cloud.ReadText();
             if (!_cloud.IsReady) return; // a copy we could not read: left untouched, cloud off for this launch
             if (text == null)
             {
@@ -982,7 +972,7 @@ public partial class KnockoutTracker
     {
         try
         {
-            if (_cloud != null && _cloud.IsReady && _cloudSyncedHere is { Value: false }) _cloudSyncedHere.Value = true;
+            if (_cloud.IsReady && _cloudSyncedHere is { Value: false }) _cloudSyncedHere.Value = true;
         }
         catch (Exception e)
         {
@@ -993,7 +983,7 @@ public partial class KnockoutTracker
     /// <summary>Write the pending cloud copy: gzip, trimmed if it does not fit the budget (see <see cref="SteamCloud.Budget"/>).</summary>
     private void FlushCloud(bool force)
     {
-        if (_cloudPending == null || _cloud == null) return;
+        if (_cloudPending == null) return;
         float now = Time.realtimeSinceStartup;
         if (!force && now - _lastCloudWrite < SaveIntervalSeconds) return;
         _lastCloudWrite = now;
@@ -1134,45 +1124,32 @@ public partial class KnockoutTracker
     /// </summary>
     private string? BackupLocal(string why, bool move = false)
     {
-        try
+        if (!File.Exists(SavePath)) return null;
+        return Backup($"the stats file ({why})", path =>
         {
-            if (!File.Exists(SavePath)) return null;
-            string backup = NewBackupPath();
-            if (move) File.Move(SavePath, backup);
-            else File.Copy(SavePath, backup);
-            Plugin.Log.LogInfo($"Backed up the stats file ({why}): {backup}");
-            PruneBackups();
-            return backup;
-        }
-        catch (Exception e)
-        {
-            Plugin.Log.LogWarning($"Could not back up the stats file ({why}): {e.GetType().Name}: {e.Message}");
-            return null;
-        }
-    }
-
-    private string NewBackupPath()
-    {
-        string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-        string backup = $"{SavePath}.{stamp}.bak";
-        for (int i = 2; File.Exists(backup); i++) backup = $"{SavePath}.{stamp}-{i}.bak";
-        return backup;
+            if (move) File.Move(SavePath, path);
+            else File.Copy(SavePath, path);
+        });
     }
 
     /// <summary>Write <paramref name="json"/> as a timestamped backup (same naming and pruning as <see cref="BackupLocal"/>).</summary>
-    private string? WriteBackup(string json, string why)
+    private string? WriteBackup(string json, string why) => Backup(why, path => File.WriteAllText(path, json));
+
+    private string? Backup(string what, Action<string> write)
     {
         try
         {
-            string backup = NewBackupPath();
-            File.WriteAllText(backup, json);
-            Plugin.Log.LogInfo($"Backed up {why}: {backup}");
+            string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            string backup = $"{SavePath}.{stamp}.bak";
+            for (int i = 2; File.Exists(backup); i++) backup = $"{SavePath}.{stamp}-{i}.bak";
+            write(backup);
+            Plugin.Log.LogInfo($"Backed up {what}: {backup}");
             PruneBackups();
             return backup;
         }
         catch (Exception e)
         {
-            Plugin.Log.LogWarning($"Could not back up {why}: {e.GetType().Name}: {e.Message}");
+            Plugin.Log.LogWarning($"Could not back up {what}: {e.GetType().Name}: {e.Message}");
             return null;
         }
     }
@@ -1242,7 +1219,7 @@ public partial class KnockoutTracker
                 File.Move(tmp, SavePath);
             }
 
-            if (toCloud && _cloudReconciled && _cloud != null && _cloud.IsReady)
+            if (toCloud && _cloudReconciled && _cloud.IsReady)
             {
                 _cloudPending = JsonConvert.SerializeObject(AllTime, Formatting.None);
                 FlushCloud(force: false);
@@ -1259,13 +1236,6 @@ public partial class KnockoutTracker
     public void SaveIfDirty()
     {
         if (_dirty) Save();
-        try
-        {
-            FlushCloud(force: true);
-        }
-        catch (Exception e)
-        {
-            Plugin.Log.LogWarning($"Steam Cloud: final write failed ({e.Message}).");
-        }
+        FlushCloud(force: true);
     }
 }
