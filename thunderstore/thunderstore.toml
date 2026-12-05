@@ -30,6 +30,10 @@ source = "../bin/Release/netstandard2.1/BonkBook.dll"
 target = "plugins/BonkBook.dll"
 
 [[build.copy]]
+source = "../CHANGELOG.md"
+target = "CHANGELOG.md"
+
+[[build.copy]]
 source = "../LICENSE"
 target = "LICENSE"
 
