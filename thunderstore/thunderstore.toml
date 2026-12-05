@@ -22,7 +22,7 @@ BepInEx-BepInExPack = "5.4.2305"
 
 [build]
 icon = "./icon.png"
-readme = "./README.md"
+readme = "../README.md"  # the repo README doubles as the Thunderstore page
 outdir = "../bin/thunderstore"
 
 [[build.copy]]

@@ -237,29 +237,6 @@ Source layout:
 - `src/DebugTools.cs` = everything only the Debug build has (debug keys, sample lobbies, scoreboard dumps, auto screenshots), inside `#if DEBUG`.
 - `src/Ui/` = native menu (`NativeStatsMenu`), asset harvesting (`NativeTheme`), uGUI helpers (`UiKit`), grid cell text colours (`CellInk`).
 
-## Thunderstore
-
-The package is built with [tcli](https://github.com/thunderstore-io/thunderstore-cli) (`dotnet tool install -g tcli`). Everything for it lives in `thunderstore/`:
-
-- `thunderstore.toml`: package config (team namespace, dependencies, community, categories, which files go in the zip).
-- `README.md`: the mod's Thunderstore page, short and for players (this file is the developer documentation).
-- `icon.png`: 256x256 package icon, drawn by `make_icon.py`: "Bonk" and "Book" each being hit by a boxing glove, with an impact burst behind each word. Glove and burst are a high-resolution redraw of the game's scoreboard knockout symbol; the words use the game's UI font, Chiron GoRound TC Black (SIL Open Font License, free on Google Fonts). To redraw it: `python thunderstore/make_icon.py path\to\ChironGoRoundTC-Black.ttf` (needs Pillow).
-
-The package version always comes from `<Version>` in `BonkBook.csproj`, so bump it there only.
-
-```powershell
-dotnet build -c Release -t:ThunderstoreBuild
-```
-
-builds the Release DLL and `bin\thunderstore\<namespace>-BonkBook-<version>.zip` (`manifest.json`, `icon.png`, `README.md`, `LICENSE`, `plugins/BonkBook.dll`).
-
-```powershell
-$env:TCLI_AUTH_TOKEN = "<service account token>"
-dotnet build -c Release -t:ThunderstorePublish
-```
-
-builds and uploads it. The token comes from thunderstore.io → your team → Service Accounts. Keep it in the environment variable only, never in a file in this repo.
-
 ## License
 
 MIT, see [LICENSE](LICENSE).
