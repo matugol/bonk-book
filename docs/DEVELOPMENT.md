@@ -213,7 +213,7 @@ For checking the menu while someone else uses the PC: the Debug build captures t
   - The game's own settings file (`%USERPROFILE%\AppData\LocalLow\Brimstone\Super Battle Golf\Config.json`, written only from its settings menu) is never touched.
   - `done.txt` lists the display at startup, the game's applied settings, the window requests and whether the prefs had to be put back.
 - `[Debug] AutoScreenshotsQuit` (default `false`): quit the game (`Application.Quit`) when the run is done.
-- **Running it hands-free** (someone else is using the PC): copy the Debug DLL to `<game>\BepInEx\plugins\BonkBook\`, set `[Debug] AutoScreenshots` and `AutoScreenshotsQuit` (and `AutoScreenshotsShowcase` if wanted) to `true`, then start the exe directly, never through Steam (`steam://rungameid/...` uses the Steam launch options, which may point doorstop at a mod manager profile instead of the game folder's BepInEx):
+- **Running it hands-free** (someone else is using the PC): `toolsun-quiet.ps1` (add `-Showcase` for the README shots) does all of this and puts everything back afterwards. By hand: copy the Debug DLL to `<game>\BepInEx\plugins\BonkBook\`, set `[Debug] AutoScreenshots` and `AutoScreenshotsQuit` (and `AutoScreenshotsShowcase` if wanted) to `true`, then start the exe directly, never through Steam (`steam://rungameid/...` uses the Steam launch options, which may point doorstop at a mod manager profile instead of the game folder's BepInEx):
 
   ```powershell
   $game = 'C:\Program Files (x86)\Steam\steamapps\common\Super Battle Golf'
