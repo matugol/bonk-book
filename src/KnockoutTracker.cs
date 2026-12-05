@@ -5,7 +5,6 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using BepInEx;
-using BepInEx.Configuration;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -295,7 +294,7 @@ public class PersistedStats : StatsView
 
 /// <summary>
 /// Records knockout/elimination events (personal: involving the local player; lobby-wide: between any two other
-/// players) and persists them as JSON under BepInEx/config.
+/// players) and persists them as JSON in the game's per-user data folder (<see cref="DataDir"/>).
 /// </summary>
 public partial class KnockoutTracker
 {
@@ -305,10 +304,25 @@ public partial class KnockoutTracker
     private const float SaveIntervalSeconds = 5f;
     private const float IdentityPollSeconds = 2f;
 
-    public static readonly string DefaultSavePath =
-        Path.Combine(Paths.ConfigPath, MyPluginInfo.PLUGIN_GUID + ".stats.json");
+    /// <summary>
+    /// The game's own per-user data folder (%USERPROFILE%\AppData\LocalLow\Brimstone\Super Battle Golf\BonkBook), not
+    /// BepInEx\config: mod managers treat that as config (profile exports, "reset config").
+    /// </summary>
+    public static readonly string DataDir = Path.GetFullPath(Path.Combine(Application.persistentDataPath, "BonkBook"));
+
+    public static readonly string DefaultSavePath = Path.Combine(DataDir, "stats.json");
+
+    /// <summary>Where the stats were kept before 0.8.4; moved to <see cref="DefaultSavePath"/> on load.</summary>
+    public static readonly string OldSavePath = Path.Combine(Paths.ConfigPath, MyPluginInfo.PLUGIN_GUID + ".stats.json");
+
+    /// <summary>
+    /// Exists once this PC has synced with Steam Cloud: a missing stats file then means a reset, not a new PC (see
+    /// <see cref="ReconcileCloud"/>). Kept next to the stats, which all mod-manager profiles share.
+    /// </summary>
+    public static readonly string SyncedMarkerPath = Path.Combine(DataDir, "cloud-synced");
 
     public string SavePath { get; }
+    private readonly string _oldSavePath;
 
     public StatsView Session { get; } = new();
     public PersistedStats AllTime { get; private set; } = new();
@@ -349,8 +363,6 @@ public partial class KnockoutTracker
     private DateTime _localSavedUtc = DateTime.MinValue;
     /// <summary>The local file as loaded was itself restored from a trimmed cloud copy.</summary>
     private bool _localTrimmed;
-    /// <summary>[Storage] CloudSyncedHere: this PC has synced with Steam Cloud before (see <see cref="ReconcileCloud"/>).</summary>
-    private readonly ConfigEntry<bool>? _cloudSyncedHere;
     private bool _localFileAtLoad;
     private float _lastPollTime;
     private bool _matchCounted;
@@ -367,11 +379,11 @@ public partial class KnockoutTracker
     /// <summary>Recent events (kind, direction+keys, time) for the duplicate filter.</summary>
     private readonly List<(EventKind Kind, string Key, float Time)> _recent = new();
 
-    public KnockoutTracker(string savePath, SteamCloud cloud, ConfigEntry<bool>? cloudSyncedHere)
+    public KnockoutTracker(string savePath, string oldSavePath, SteamCloud cloud)
     {
         SavePath = savePath;
+        _oldSavePath = oldSavePath;
         _cloud = cloud;
-        _cloudSyncedHere = cloudSyncedHere;
         PlayerIdentity.KeyUpgraded += OnKeyUpgraded;
         PlayerIdentity.SteamIdLearned += OnSteamIdLearned;
     }
@@ -783,6 +795,16 @@ public partial class KnockoutTracker
     {
         try
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(SavePath)!);
+            MoveOldStatsFile();
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogWarning($"Could not move the stats from '{_oldSavePath}' to '{SavePath}': {e.GetType().Name}: {e.Message}");
+        }
+
+        try
+        {
             _localFileAtLoad = File.Exists(SavePath);
             if (!_localFileAtLoad) return;
 
@@ -809,6 +831,52 @@ public partial class KnockoutTracker
         {
             PlayerIdentity.AttachAliasMap(AllTime.SteamIdByPuid);
             Version++;
+        }
+    }
+
+    /// <summary>
+    /// Before 0.8.4 the stats were in BepInEx\config. Move that file and its timestamped backups here once (renamed to
+    /// the new file name). If both files exist the new one is used and the old one is left alone.
+    /// </summary>
+    private void MoveOldStatsFile()
+    {
+        if (!File.Exists(_oldSavePath)) return;
+        if (File.Exists(SavePath))
+        {
+            Plugin.Log.LogInfo($"Old stats file '{_oldSavePath}' left as it is: '{SavePath}' already exists and is used.");
+            return;
+        }
+
+        File.Move(_oldSavePath, SavePath);
+        int moved = 0;
+        foreach (var b in TimestampedBackups(_oldSavePath))
+        {
+            var target = SavePath + Path.GetFileName(b.Path).Substring(Path.GetFileName(_oldSavePath).Length);
+            if (File.Exists(target)) continue;
+            File.Move(b.Path, target);
+            moved++;
+        }
+        Plugin.Log.LogInfo($"Moved the stats file{(moved > 0 ? $" and {moved} backups" : "")} from '{_oldSavePath}' to '{SavePath}'.");
+    }
+
+    /// <summary>
+    /// Before 0.8.4 "this PC has synced" was [Storage] CloudSyncedHere in the plugin's .cfg (no longer bound; BepInEx
+    /// keeps the old line). A true value becomes the <see cref="SyncedMarkerPath"/> file.
+    /// </summary>
+    public static void MoveOldSyncedFlag(string cfgPath)
+    {
+        try
+        {
+            if (File.Exists(SyncedMarkerPath) || !File.Exists(cfgPath)) return;
+            if (!File.ReadAllLines(cfgPath).Any(l => l.Trim() == "CloudSyncedHere = true"))
+                return;
+            Directory.CreateDirectory(DataDir);
+            File.WriteAllText(SyncedMarkerPath, "");
+            Plugin.Log.LogInfo($"[Storage] CloudSyncedHere = true in the .cfg: created '{SyncedMarkerPath}' (where it is kept now).");
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogWarning($"Could not carry over [Storage] CloudSyncedHere: {e.GetType().Name}: {e.Message}");
         }
     }
 
@@ -869,9 +937,9 @@ public partial class KnockoutTracker
     /// <summary>
     /// Once Steam is up: compare the cloud copy with the local file as it was loaded and keep the newer one. Events
     /// recorded this launch before the sync (normally none) are added on top when the cloud copy wins.
-    /// Exception: a missing stats file on a PC that has synced before ([Storage] CloudSyncedHere) was deleted on
-    /// purpose, which is how stats are reset: the cloud copy is saved as a local backup and replaced by the fresh
-    /// stats. A PC that never synced (new PC, wiped config) restores the cloud copy instead.
+    /// Exception: a missing stats file on a PC that has synced before (<see cref="SyncedMarkerPath"/> exists) was deleted
+    /// on purpose, which is how stats are reset: the cloud copy is saved as a local backup and replaced by the fresh
+    /// stats. A PC that never synced (new PC, or the marker was deleted too) restores the cloud copy instead.
     /// </summary>
     private void ReconcileCloud()
     {
@@ -907,7 +975,7 @@ public partial class KnockoutTracker
                 return;
             }
 
-            if (!_localFileAtLoad && _cloudSyncedHere is { Value: true })
+            if (!_localFileAtLoad && File.Exists(SyncedMarkerPath))
             {
                 var saved = WriteBackup(text, "the Steam Cloud copy, before replacing it after the stats file was deleted");
                 Plugin.Log.LogInfo("Steam Cloud: the stats file was deleted on this PC after it had synced before, so all-time stats start " +
@@ -974,11 +1042,11 @@ public partial class KnockoutTracker
     {
         try
         {
-            if (_cloud.IsReady && _cloudSyncedHere is { Value: false }) _cloudSyncedHere.Value = true;
+            if (_cloud.IsReady && !File.Exists(SyncedMarkerPath)) File.WriteAllText(SyncedMarkerPath, "");
         }
         catch (Exception e)
         {
-            Plugin.Log.LogDebug($"Could not store [Storage] CloudSyncedHere: {e.Message}");
+            Plugin.Log.LogDebug($"Could not create '{SyncedMarkerPath}': {e.Message}");
         }
     }
 
@@ -1161,16 +1229,7 @@ public partial class KnockoutTracker
     {
         try
         {
-            var dir = Path.GetDirectoryName(SavePath);
-            var name = Path.GetFileName(SavePath);
-            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
-            var pattern = new Regex("^" + Regex.Escape(name) + @"\.(\d{8}-\d{6})(?:-(\d+))?\.bak$");
-            var backups = new List<(string Path, string Stamp, int N)>();
-            foreach (var f in Directory.GetFiles(dir, name + ".*.bak"))
-            {
-                var m = pattern.Match(Path.GetFileName(f));
-                if (m.Success) backups.Add((f, m.Groups[1].Value, m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : 1));
-            }
+            var backups = TimestampedBackups(SavePath);
             if (backups.Count <= BackupsKept) return;
             backups.Sort((a, b) =>
             {
@@ -1187,6 +1246,22 @@ public partial class KnockoutTracker
         {
             Plugin.Log.LogDebug($"Could not prune old stats backups: {e.Message}");
         }
+    }
+
+    /// <summary>The "&lt;stats file&gt;.yyyyMMdd-HHmmss[-n].bak" files next to <paramref name="statsPath"/>.</summary>
+    private static List<(string Path, string Stamp, int N)> TimestampedBackups(string statsPath)
+    {
+        var backups = new List<(string Path, string Stamp, int N)>();
+        var dir = Path.GetDirectoryName(statsPath);
+        var name = Path.GetFileName(statsPath);
+        if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return backups;
+        var pattern = new Regex("^" + Regex.Escape(name) + @"\.(\d{8}-\d{6})(?:-(\d+))?\.bak$");
+        foreach (var f in Directory.GetFiles(dir, name + ".*.bak"))
+        {
+            var m = pattern.Match(Path.GetFileName(f));
+            if (m.Success) backups.Add((f, m.Groups[1].Value, m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : 1));
+        }
+        return backups;
     }
 
     public void Save() => Save(toCloud: true, stamp: true);

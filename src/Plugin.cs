@@ -60,29 +60,27 @@ public class Plugin : BaseUnityPlugin
         var steamCloud = Config.Bind("Storage", "SteamCloud", true,
             "Also keep the stats in Steam Cloud (gzip-compressed as BonkBook.json.gz, at most 256 KB and always leaving 256 KB free for the game's own saves; next to the game's own cloud saves), so they follow " +
             "you to other PCs. On start the newer of the local and cloud copies is used.");
-        var cloudSyncedHere = Config.Bind("Storage", "CloudSyncedHere", false,
-            "Internal, set automatically: this PC has synced its stats with Steam Cloud. While true, a missing stats file " +
-            "means you deleted it to reset your stats: the cloud copy is then replaced (and kept as a local .bak) instead " +
-            "of being restored. On a new PC (false) the cloud copy is restored.");
 
         ScoreboardColumns.Configure(sbEnabled.Value, sbRange.Value);
         sbRange.SettingChanged += (_, _) => ScoreboardColumns.Configure(sbEnabled.Value, sbRange.Value);
 
+        KnockoutTracker.MoveOldSyncedFlag(Config.ConfigFilePath);
+
         var statsPath = KnockoutTracker.DefaultSavePath;
+        var oldStatsPath = KnockoutTracker.OldSavePath;
         bool cloudOn = steamCloud.Value;
         string cloudOffReason = "[Storage] SteamCloud = false";
-        ConfigEntry<bool>? syncedHere = cloudSyncedHere;
 #if DEBUG
         if (DebugTools.Bind(Config))
         {
             // Injected events never touch the real stats or the cloud.
             statsPath = DebugTools.SavePath;
+            oldStatsPath = DebugTools.OldSavePath;
             cloudOn = false;
             cloudOffReason = "debug keys on: the debug stats file stays local";
-            syncedHere = null;
         }
 #endif
-        Tracker = new KnockoutTracker(statsPath, new SteamCloud(cloudOn, cloudOffReason), syncedHere);
+        Tracker = new KnockoutTracker(statsPath, oldStatsPath, new SteamCloud(cloudOn, cloudOffReason));
         Tracker.Load();
 
         _harmony = new Harmony(MyPluginInfo.PLUGIN_GUID);

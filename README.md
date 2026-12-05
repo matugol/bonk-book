@@ -32,9 +32,9 @@ A Super Battle Golf mod that keeps score of who knocked out whom.
 
 ## Your stats
 
-All-time stats are saved in `<game folder>\BepInEx\config\com.matugol.sbg.bonkbook.stats.json`. Bonk Book also keeps a copy in your Steam Cloud, so your stats follow you to another PC.
+All-time stats are saved in `stats.json` in the game's own data folder, `%USERPROFILE%\AppData\LocalLow\Brimstone\Super Battle Golf\BonkBook\`, so mod manager profiles share them and "reset config" or a shared profile doesn't touch them. Bonk Book also keeps a copy in your Steam Cloud, so your stats follow you to another PC. Stats from older versions (in `BepInEx\config`) are moved there on the first start.
 
-**To reset:** close the game and delete the stats file. Keep the `.cfg` file: it tells Bonk Book the stats were reset on purpose, so the cloud copy is replaced instead of restored. The old copy is kept as a `.bak` file next to the stats.
+**To reset:** close the game and delete `stats.json` in that folder. Leave the other files there: `cloud-synced` tells Bonk Book the stats were reset on purpose, so the cloud copy is replaced instead of restored. The old copy is kept as a `.bak` file next to the stats.
 
 ## Compatibility
 
