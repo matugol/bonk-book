@@ -70,17 +70,26 @@ def g(pts):
     return scaled(pts, GK, GOX, GOY)
 
 
-def draw_symbol() -> Image.Image:
+def draw_symbol(with_burst: bool = True, with_glove: bool = True) -> Image.Image:
     """The glove and burst on a transparent W x W layer (a 0..256 frame, supersampled)."""
     img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
+    if with_burst:
+        draw_burst(d)
+    if with_glove:
+        draw_glove(d)
+    return img
 
+
+def draw_burst(d: ImageDraw.ImageDraw) -> None:
     # Burst behind the glove, up and right.
     bx, by = 150, 112
     radii = [86, 72, 82, 68, 90, 74, 80, 70, 86, 72, 78]
     d.polygon(scaled(burst(bx, by, radii, 58, 11, -80)), fill=ORANGE_DARK)
     d.polygon(scaled(burst(bx, by, [r - 10 for r in radii], 50, 11, -80)), fill=ORANGE)
 
+
+def draw_glove(d: ImageDraw.ImageDraw) -> None:
     # Glove, pointing up-right at the burst.
     ang = -38.0
     gx, gy = 118, 138
@@ -110,13 +119,36 @@ def draw_symbol() -> Image.Image:
     hl = ellipse_pts(gx + 30, gy - 22, 30, 12, ang + 8, n=60, a0=190, a1=320)
     d.line(g(hl), fill=RED_LIGHT, width=int(s(8)), joint="curve")
 
-    return img
+
+WHITE = (255, 255, 255, 255)
+
+# Layout (256 frame): "Bonk" top-left with a fist punching back at it from the right, a fist bottom-left punching
+# into "Book" on the right; an impact burst behind each word.
+ROW_Y = (76, 180)  # vertical centre of each row (the words' capitals)
+TITLE_CAP = 40  # cap height of the words
+GLOVE_SIZE = 92  # larger side of each glove
+BURST_SIZE = 120  # larger side of each burst
 
 
-TITLE = "Bonk Book"
-SYMBOL_BOX = (34, 14, 188)  # x, y, size of the symbol on the tile (256 frame)
-TITLE_Y = 214  # vertical centre of the title
-TITLE_WIDTH = 204  # title is sized to this width
+def place(img: Image.Image, layer: Image.Image, cx: float, cy: float, size: float, mirror: bool = False) -> None:
+    """Crop a layer to what is drawn, scale its larger side to size, optionally mirror, centre it on (cx, cy)."""
+    layer = layer.crop(layer.getbbox())
+    if mirror:
+        layer = layer.transpose(Image.FLIP_LEFT_RIGHT)
+    k = s(size) / max(layer.size)
+    layer = layer.resize((int(layer.width * k), int(layer.height * k)), Image.LANCZOS)
+    img.alpha_composite(layer, (int(s(cx) - layer.width / 2), int(s(cy) - layer.height / 2)))
+
+
+def draw_word(d: ImageDraw.ImageDraw, font: ImageFont.FreeTypeFont, word: str, x: float, cy: float, align: str) -> None:
+    """White word with a thick dark ink outline and drop shadow; x is its left (align="left") or right edge."""
+    cap_top, cap_bottom = font.getbbox("B")[1], font.getbbox("B")[3]
+    l, _, r, _ = d.textbbox((0, 0), word, font=font)
+    tx = (s(x) if align == "left" else s(x) - (r - l)) - l
+    ty = s(cy) - (cap_top + cap_bottom) / 2
+    stroke = int(s(5))
+    d.text((tx, ty + s(4)), word, font=font, fill=INK, stroke_width=stroke, stroke_fill=INK)  # drop shadow
+    d.text((tx, ty), word, font=font, fill=WHITE, stroke_width=stroke, stroke_fill=INK)
 
 
 def main() -> None:
@@ -132,23 +164,25 @@ def main() -> None:
     d.rounded_rectangle((s(m), s(m), s(SIZE - m), s(SIZE - m)), radius=s(44), fill=CREAM_EDGE)
     d.rounded_rectangle((s(m + 7), s(m + 7), s(SIZE - m - 7), s(SIZE - m - 7)), radius=s(38), fill=CREAM)
 
-    # Symbol, shrunk into the upper part of the tile.
-    x, y, size = SYMBOL_BOX
-    sym = draw_symbol().resize((int(s(size)), int(s(size))), Image.LANCZOS)
-    img.alpha_composite(sym, (int(s(x)), int(s(y))))
+    glove = draw_symbol(with_burst=False)
+    burst_layer = draw_symbol(with_glove=False)
+    top, bottom = ROW_Y
 
-    # Title: game font, red with a dark ink outline, sized to TITLE_WIDTH and centred.
-    stroke = 3.5
-    pt = 40.0
-    font = ImageFont.truetype(font_path, int(s(pt)))
-    l, t, r, b = d.textbbox((0, 0), TITLE, font=font, stroke_width=int(s(stroke)))
-    pt *= TITLE_WIDTH * SS / (r - l)
-    font = ImageFont.truetype(font_path, int(s(pt)))
-    l, t, r, b = d.textbbox((0, 0), TITLE, font=font, stroke_width=int(s(stroke)))
-    tx = (W - (r - l)) / 2 - l
-    ty = s(TITLE_Y) - (t + b) / 2
-    d.text((tx, ty + s(3)), TITLE, font=font, fill=INK, stroke_width=int(s(stroke)), stroke_fill=INK)  # drop shadow
-    d.text((tx, ty), TITLE, font=font, fill=RED, stroke_width=int(s(stroke)), stroke_fill=INK)
+    # Bursts behind the words.
+    place(img, burst_layer, 92, top - 2, BURST_SIZE)
+    place(img, burst_layer, 164, bottom + 2, BURST_SIZE, mirror=True)
+
+    # Gloves: top one mirrored (punching left, back at "Bonk"), bottom one punching right into "Book".
+    place(img, glove, 194, top, GLOVE_SIZE, mirror=True)
+    place(img, glove, 62, bottom, GLOVE_SIZE)
+
+    # Words in the game's font, sized so the capitals are TITLE_CAP tall.
+    probe = ImageFont.truetype(font_path, int(s(100)))
+    cap = probe.getbbox("B")[3] - probe.getbbox("B")[1]
+    font = ImageFont.truetype(font_path, int(s(100) * s(TITLE_CAP) / cap))
+    d = ImageDraw.Draw(img)
+    draw_word(d, font, "Bonk", 24, top, "left")
+    draw_word(d, font, "Book", 232, bottom, "right")
 
     out = img.resize((SIZE, SIZE), Image.LANCZOS)
     path = Path(__file__).with_name("icon.png")
