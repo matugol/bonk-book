@@ -190,6 +190,8 @@ For checking the menu while someone else uses the PC: the Debug build captures t
 
 - `[Debug] AutoScreenshots` (default `false`): set it to `true` and start the game. This turns on debug mode like `EnableDebugKeys` (debug stats file, hotkeys), so your real stats are never touched.
   1. It sets `Application.runInBackground = true`, so the game keeps rendering while it is unfocused or behind other windows. Don't minimise it.
+     - **Muted** for the whole run: the game plays its sound through FMOD, so the FMOD master bus is muted (`FMODUnity.RuntimeManager.MuteAllEvents`; the game only sets bus volumes, never the mute), plus `AudioListener.volume = 0` for any Unity audio. Re-asserted every frame. The game's saved volume settings are not touched; without `AutoScreenshotsQuit` the sound comes back at the end.
+     - As soon as the plugin loads, the window is sent behind all other windows (see below). If the launcher passed `-bonkbook-return-focus <hwnd>` (the window that had the focus before the launch), the focus is handed back to it (`SetForegroundWindow`, allowed because the game is the foreground process at that moment), so your keystrokes don't go to the game. Unity's own splash screen still shows for a moment before the plugin loads.
      - From startup it keeps the game in a **1920x1080 window** (`FullScreenMode.Windowed`), so the captures are 1920x1080. A moment after startup the game applies its own saved display settings (`GameSettings.GraphicsSettings.Apply`, e.g. fullscreen 4K); a hook undoes that in the same frame, and the window is also re-checked every frame.
      - Once the window is in effect, it is sent **behind all other windows without activating it** (Win32 `SetWindowPos(HWND_BOTTOM, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE)`), and again after every display change. It is never minimised.
   2. It waits until the main menu (or a lobby) is up, plus 5 s. No lobby is needed: the sample players and "You" are listed in the Lobby grid at the main menu too.
@@ -206,11 +208,28 @@ For checking the menu while someone else uses the PC: the Debug build captures t
   - `done.txt`, written last and also after a failure. Its first line is `OK`, `DONE WITH ERRORS` or `FAILED` with the reason. It then lists the scenes, the screen size, the menu's theme completeness and each capture.
   - The menu is then closed, and the cell mode, tab and shading setting go back to what they were (the run never changes `[Window] CellMode`).
 - **Your display settings are not changed.**
-  - At the end, the display goes back to what the game's own settings applied at startup (for example borderless fullscreen 3840x2160). The window is kept at the back while it switches.
+  - At the end, the display goes back to what the game's own settings applied at startup (for example borderless fullscreen 3840x2160). The window is kept at the back while it switches. With `AutoScreenshotsQuit` this is skipped (it would only flash a fullscreen window right before the game closes); the saved prefs below are still put back.
   - Unity's saved screen prefs are then put back to their values at startup and saved. These are the `Screenmanager ...` values in `HKCU\Software\Brimstone\Super Battle Golf`: fullscreen mode, resolution, window size and position, and monitor. This is done again when the game quits.
   - The game's own settings file (`%USERPROFILE%\AppData\LocalLow\Brimstone\Super Battle Golf\Config.json`, written only from its settings menu) is never touched.
   - `done.txt` lists the display at startup, the game's applied settings, the window requests and whether the prefs had to be put back.
 - `[Debug] AutoScreenshotsQuit` (default `false`): quit the game (`Application.Quit`) when the run is done.
+- **Running it hands-free** (someone else is using the PC): copy the Debug DLL to `<game>\BepInEx\plugins\BonkBook\`, set `[Debug] AutoScreenshots` and `AutoScreenshotsQuit` (and `AutoScreenshotsShowcase` if wanted) to `true`, then start the exe directly, never through Steam (`steam://rungameid/...` uses the Steam launch options, which may point doorstop at a mod manager profile instead of the game folder's BepInEx):
+
+  ```powershell
+  $game = 'C:\Program Files (x86)\Steam\steamapps\common\Super Battle Golf'
+  $key = 'HKCU:\Software\Brimstone\Super Battle Golf'
+  # Back up Unity's saved screen settings (the plugin puts them back too; this is the safety net).
+  $saved = (Get-ItemProperty $key).PSObject.Properties | Where-Object Name -match '^(Screenmanager|UnitySelectMonitor)'
+  Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();'
+  $focus = [W.U]::GetForegroundWindow().ToInt64()
+  Start-Process "$game\Super Battle Golf.exe" -WorkingDirectory $game -ArgumentList '-screen-fullscreen', '0', '-popupwindow',
+      '-screen-width', '1920', '-screen-height', '1080', '-bonkbook-return-focus', $focus,
+      '--doorstop-enabled', 'true', '--doorstop-target-assembly', "`"$game\BepInEx\core\BepInEx.Preloader.dll`""
+  # ... wait for done.txt in <game>\BepInEx\BonkBook-screens\auto-*\ and for the game to quit, then:
+  foreach ($p in $saved) { Set-ItemProperty $key $p.Name $p.Value -Type DWord }
+  ```
+
+  The Unity arguments start it as a borderless 1920x1080 window instead of the saved fullscreen mode, so the screen never changes mode. `BepInEx\LogOutput.log` in the game folder should be rewritten within a minute with `Bonk Book <version> loaded`; if not, the game was started with another BepInEx. Afterwards set the `[Debug]` entries back to `false` (or remove the test `.cfg` and plugin folder).
 - `[Debug] AutoScreenshotsShowcase` (default `false`): with `AutoScreenshots`, capture the README screenshots (`docs/screenshots/`) instead of the samples above:
   - It hosts an offline lobby from the main menu (`BNetworkManager.SetTransport(TransportType.Kcp)` + `StartHost()`, as the game's "Play offline" does: no Steam or EOS lobby, nobody can find or join it) and waits on the driving range until the player has spawned.
   - It hides the game's HUD, power bar, name tags and button prompts (`GameManager.HideUiGroup`, `HudManager.Hide`; shown again at the end).

@@ -75,6 +75,12 @@
     <Reference Include="UnityEngine.ImageConversionModule"><HintPath>$(ManagedDir)UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 
+  <!-- Debug build only: auto screenshots mute the game (FMOD master bus; AudioListener for Unity audio). -->
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <Reference Include="FMODUnity"><HintPath>$(ManagedDir)FMODUnity.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.AudioModule"><HintPath>$(ManagedDir)UnityEngine.AudioModule.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
   <!-- The scoreboard's "Taken" header icon (ScoreboardColumns.TakenIcon), resource name BonkBook.assets.taken.png. -->
   <ItemGroup>
     <EmbeddedResource Include="assets\taken.png" />

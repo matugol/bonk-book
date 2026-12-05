@@ -66,7 +66,7 @@ internal static class DebugTools
             "input at all: sample lobbies of 3, 6, 8 and 16 players and the big-numbers sample, each on the Lobby tab " +
             "(Both; for 6 players also KOs and Shading off) and the Rivals tab, plus the Tab scoreboard if in a lobby, to " +
             "BepInEx/BonkBook-screens/auto-<timestamp>/ (done.txt when finished). Keeps the game rendering while " +
-            "unfocused or covered (Application.runInBackground); don't minimise it. Turns on debug mode like " +
+            "unfocused or covered (Application.runInBackground); don't minimise it. The game is muted meanwhile. Turns on debug mode like " +
             "EnableDebugKeys (debug stats file, hotkeys).");
         var autoQuit = config.Bind("Debug", "AutoScreenshotsQuit", false,
             "Debug build only. Quit the game when AutoScreenshots has finished.");
@@ -929,6 +929,9 @@ internal sealed class AutoScreenshots : MonoBehaviour
     private static bool _sentBack;
     private static int _sentBackCount;
     private static (bool Fullscreen, int W, int H)? _gameDisplay; // what the game's own settings applied
+    private static bool _mute;
+    private static float _volumeAtStart = 1f;
+    private static IntPtr _returnFocus; // -bonkbook-return-focus <hwnd>: the window that had focus before the launch
     private static int _gameApplies;
     private static Harmony? _harmony;
 
@@ -947,6 +950,10 @@ internal sealed class AutoScreenshots : MonoBehaviour
             SnapshotDisplay();
             _forceWindowed = true;
             PatchGraphicsApply();
+            _volumeAtStart = AudioListener.volume;
+            _mute = true;
+            _returnFocus = ReturnFocusArg();
+            SendToBack();
             var go = new GameObject("BonkBook.AutoScreenshots") { hideFlags = HideFlags.HideAndDontSave };
             DontDestroyOnLoad(go);
             go.AddComponent<AutoScreenshots>();
@@ -961,6 +968,7 @@ internal sealed class AutoScreenshots : MonoBehaviour
 
     private void Update()
     {
+        if (_mute) KeepMuted();
         if (!_forceWindowed) return;
         try { KeepWindowed(); }
         catch (Exception e)
@@ -1014,8 +1022,9 @@ internal sealed class AutoScreenshots : MonoBehaviour
         });
         yield return new WaitForSecondsRealtime(0.3f);
 
-        // Display back to the user's settings.
-        var target = RestoreTarget();
+        // Display back to the user's settings; not when quitting (that would flash a fullscreen window just before the
+        // game closes; Unity's saved screen prefs are put back below either way).
+        var target = _quitWhenDone ? null : RestoreTarget();
         _forceWindowed = false;
         Step("unpatch", () => _harmony?.UnpatchSelf());
         if (target != null)
@@ -1040,9 +1049,10 @@ internal sealed class AutoScreenshots : MonoBehaviour
         }
         else
         {
-            Note("display: nothing known to restore");
+            Note(_quitWhenDone ? "display: left as the window (quitting)" : "display: nothing known to restore");
         }
         RestorePrefs(this);
+        if (!_quitWhenDone) Step("unmute", () => { _mute = false; AudioListener.volume = _volumeAtStart; MuteFmod(false); });
 
         WriteDone();
         if (!_quitWhenDone) Application.runInBackground = hadBackground;
@@ -1440,6 +1450,33 @@ internal sealed class AutoScreenshots : MonoBehaviour
         }
     }
 
+    // ---------------------------------------------------------------- sound
+
+    /// <summary>
+    /// Silent while the run lasts: the game plays its sound through FMOD (master bus muted; the game only sets bus
+    /// volumes, never the mute) and AudioListener covers any Unity audio. Re-asserted every frame; the game's saved
+    /// volume settings are not touched.
+    /// </summary>
+    private static void KeepMuted()
+    {
+        try
+        {
+            AudioListener.volume = 0f;
+            MuteFmod(true);
+        }
+        catch (Exception e)
+        {
+            _mute = false;
+            Plugin.Log.LogWarning($"[DEBUG] Auto screenshots: could not mute the game: {e.Message}");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void MuteFmod(bool muted)
+    {
+        if (FMODUnity.RuntimeManager.IsInitialized) FMODUnity.RuntimeManager.MuteAllEvents(muted);
+    }
+
     // ---------------------------------------------------------------- display
 
     private static void SnapshotDisplay()
@@ -1590,6 +1627,8 @@ internal sealed class AutoScreenshots : MonoBehaviour
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, StringBuilder name, int max);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
     [DllImport("kernel32.dll")] private static extern uint GetCurrentProcessId();
 
@@ -1633,6 +1672,7 @@ internal sealed class AutoScreenshots : MonoBehaviour
             bool ok = SetWindowPos(hWnd, HwndBottom, 0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate);
             if (!ok) _window = IntPtr.Zero; // look it up again next time
             if (!quiet) Plugin.Log.LogInfo($"[DEBUG] Auto screenshots: window sent behind other windows ({(ok ? "ok" : "SetWindowPos failed")}).");
+            ReturnFocus(hWnd);
             return ok;
         }
         catch (Exception e)
@@ -1640,6 +1680,28 @@ internal sealed class AutoScreenshots : MonoBehaviour
             Plugin.Log.LogWarning($"[DEBUG] Auto screenshots: could not send the window back: {e.Message}");
             return false;
         }
+    }
+
+    /// <summary>
+    /// A newly started game gets the focus. If the launcher passed the window that had it before
+    /// (-bonkbook-return-focus &lt;hwnd&gt;), hand it back while we are the foreground window (only the foreground
+    /// process may do that).
+    /// </summary>
+    private static void ReturnFocus(IntPtr own)
+    {
+        if (_returnFocus == IntPtr.Zero || GetForegroundWindow() != own || !IsWindow(_returnFocus)) return;
+        bool ok = SetForegroundWindow(_returnFocus);
+        Plugin.Log.LogInfo($"[DEBUG] Auto screenshots: focus handed back to window 0x{_returnFocus.ToInt64():X} " +
+                           $"({(ok ? "ok" : "SetForegroundWindow failed")}; game in front now: {GetForegroundWindow() == own}).");
+    }
+
+    private static IntPtr ReturnFocusArg()
+    {
+        var args = Environment.GetCommandLineArgs();
+        for (int i = 0; i + 1 < args.Length; i++)
+            if (args[i] == "-bonkbook-return-focus" && long.TryParse(args[i + 1], out long h))
+                return new IntPtr(h);
+        return IntPtr.Zero;
     }
 
     private static string IsForeground()
