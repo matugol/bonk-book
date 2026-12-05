@@ -40,6 +40,13 @@ internal static partial class ScoreboardColumns
     private const string CellName = "KnockoutStats_VsYou";
     private const string HeaderName = "KnockoutStats_VsYouHeader";
     private const string HeaderText = "vs You";
+    /// <summary>"vs You" label's resting height above the header cell's bottom, as a share of the header height (0.6.0).</summary>
+    private const float HeaderLabelRestY = 0.02f;
+    /// <summary>
+    /// How much of the lowering computed by <see cref="AlignHeaderLabel"/> (onto the "Ping" baseline, clear of the icon)
+    /// is applied, measured from the rest height: 0 = rest height, 1 = fully lowered (0.6.1). Tune here.
+    /// </summary>
+    private const float HeaderLabelLowering = 0.5f;
     private const string DealtColor = "#2E9E44";
     private const string ReceivedColor = "#D64535";
     /// <summary>Your own row: a dim dash, like the game's own empty stats (e.g. "Best Hole Score -").</summary>
@@ -493,7 +500,7 @@ internal static partial class ScoreboardColumns
         lrt.anchorMax = new Vector2(1f, 0f);
         lrt.pivot = new Vector2(0.5f, 0f);
         lrt.sizeDelta = new Vector2(0f, headerHeight * 0.38f);
-        lrt.anchoredPosition = Vector2.zero; // lowered further onto the "Ping" baseline after layout (AlignHeaderLabel)
+        lrt.anchoredPosition = Vector2.zero; // measured from here after layout, then placed by AlignHeaderLabel
         var text = labelGo.AddComponent<TextMeshProUGUI>();
         text.font = style.font;
         if (style.fontSharedMaterial != null) text.fontSharedMaterial = style.fontSharedMaterial;
@@ -569,8 +576,9 @@ internal static partial class ScoreboardColumns
     }
 
     /// <summary>
-    /// Lower the "vs You" label onto the baseline of the header's own text ("Ping"), and in any case clear of the icon
-    /// above it. Only ever moves it down, by at most a quarter of the header height. Cosmetic: failures are ignored.
+    /// Lower the "vs You" label towards the baseline of the header's own text ("Ping"), and in any case clear of the
+    /// icon above it (at most a quarter of the header height), then apply <see cref="HeaderLabelLowering"/> of that,
+    /// measured from <see cref="HeaderLabelRestY"/>. Cosmetic: failures are ignored.
     /// </summary>
     private static void AlignHeaderLabel(Header h)
     {
@@ -599,9 +607,12 @@ internal static partial class ScoreboardColumns
             dy = Mathf.Min(dy, iconBottom - 2f * scale - textTop);
 
             float local = Mathf.Clamp(dy / scale, -h.Height * 0.25f, 0f);
-            if (local > -0.5f) return;
-            label.rectTransform.anchoredPosition += new Vector2(0f, local);
-            Plugin.Log.LogDebug($"Scoreboard: 'vs You' label lowered by {-local:0.#} px.");
+            var pos = label.rectTransform.anchoredPosition;
+            float rest = h.Height * HeaderLabelRestY;
+            float lowered = pos.y + local;
+            pos.y = rest + HeaderLabelLowering * (lowered - rest);
+            label.rectTransform.anchoredPosition = pos;
+            Plugin.Log.LogDebug($"Scoreboard: 'vs You' label at {pos.y:0.#} px (rest {rest:0.#}, fully lowered {lowered:0.#}).");
         }
         catch (Exception e)
         {

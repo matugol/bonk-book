@@ -2,7 +2,7 @@
 
 BepInEx 5 plugin for Super Battle Golf (Unity 6000.3, Mono) that tracks knockouts and eliminations: **yours** per opponent, and **lobby-wide** between any two players. Shown in an in-game menu (**K**) drawn in the game's own style, and as a "vs You" column on the game's Tab scoreboard. All-time stats are saved locally and, optionally, in Steam Cloud.
 
-GUID: `com.matias.sbg.knockoutstats` · Version: 0.6.1
+GUID: `com.matias.sbg.knockoutstats` · Version: 0.6.2
 
 ## What is tracked
 
@@ -83,7 +83,7 @@ The menu is a uGUI canvas (Screen Space Overlay, sorting order 30000, 1920x1080 
 A separate **"vs You"** column right of the knockouts column (before Ping). Each player's cell reads **`3 / 1`**: green = times **you KO'd them**, red = times **they KO'd you** (knockouts only; zeros in the normal grey; this match by default, see `[Scoreboard] Range`). Your own row shows a dim `-`, like the game's own empty stats (in the Debug build with the debug keys on it shows a sample `3 / 1` instead, so the column can be previewed solo).
 
 - The cell is a copy of the row's own knockouts cell (medal hidden), inserted right after it in the row's stats layout group (postfix on `ScoreboardEntry.PopulateWith`, once per pooled row). The stats group is widened by one column and the row's name background shrunk by the same amount, so the other columns move left by one column, Ping stays where it was and nothing overlaps.
-- The header: a new cell inserted after the knockouts icon of the header row (found by name, `Knockouts title`, else by position), holding a smaller copy of that icon with a small "vs You" label (styled like the header's "Ping" text) under it. After the first layout pass the label is lowered onto the baseline of the "Ping" text, and in any case clear of the icon (at most a quarter of the header height). The header row is right-aligned like the rows, so the items left of it move left by one column exactly like the row cells. After the first layout pass, the inserted cell is kept in step with the row cells.
+- The header: a new cell inserted after the knockouts icon of the header row (found by name, `Knockouts title`, else by position), holding a smaller copy of that icon with a small "vs You" label (styled like the header's "Ping" text) under it. After the first layout pass the label is lowered towards the baseline of the "Ping" text (clear of the icon, at most a quarter of the header height); only half of that lowering is applied (`HeaderLabelLowering` in `ScoreboardColumns`). The header row is right-aligned like the rows, so the items left of it move left by one column exactly like the row cells. After the first layout pass, the inserted cell is kept in step with the row cells.
 - Text uses no special glyphs (no arrows), only digits, `/` and colour.
 - If the scoreboard layout is not what the plugin expects, it logs one warning (`Scoreboard integration disabled for this session: ...`), undoes its changes and the scoreboard is left as is.
 
@@ -92,7 +92,7 @@ A separate **"vs You"** column right of the knockouts column (before Ping). Each
 1. Download **BepInExPack** 5.4.23.x for Super Battle Golf (Thunderstore) and extract it into the game folder, so that `BepInEx\`, `winhttp.dll` and `doorstop_config.ini` sit next to `Super Battle Golf.exe`.
 2. Run the game once so BepInEx creates its folders, then close it.
 3. Copy `KnockoutStats.dll` to `<game>\BepInEx\plugins\KnockoutStats\`.
-4. Launch the game. `<game>\BepInEx\LogOutput.log` should contain `Hooks active: Knockout, SelfKnockout, Elimination, SelfElimination, Scoreboard, CourseStart, CourseEnd, EscPause, EscMenuBack` and `KnockoutStats 0.6.1 loaded. Stats file: <path>. Toggle window with K.`
+4. Launch the game. `<game>\BepInEx\LogOutput.log` should contain `Hooks active: Knockout, SelfKnockout, Elimination, SelfElimination, Scoreboard, CourseStart, CourseEnd, EscPause, EscMenuBack` and `KnockoutStats 0.6.2 loaded. Stats file: <path>. Toggle window with K.`
 
 Each recorded event is logged at Debug level (the lines include other players' Steam IDs), e.g. `KO: You -> Bob [steam:7656...]`, `Elim: Alice -> You [...]`, `Lobby KO: Alice -> Bob [steam:... -> steam:...]`. Ignored events (teammates, duplicates, driving range) and ignored toggle-key presses (with the reason, e.g. `text chat open`) are logged at Debug level.
 
@@ -205,3 +205,7 @@ Source layout:
 - `src/StatsMenu.cs` = opening/closing the menu (Esc handling, turning it off after an error); `src/StatsModel.cs` = menu state and data shaping (ranges, grid cells, rivals, callouts).
 - `src/DebugTools.cs` = everything only the Debug build has (debug keys, sample lobbies, scoreboard dumps), inside `#if DEBUG`.
 - `src/Ui/` = native menu (`NativeStatsMenu`), asset harvesting (`NativeTheme`), uGUI helpers (`UiKit`), grid cell text colours (`CellInk`).
+
+## License
+
+MIT, see [LICENSE](LICENSE).
