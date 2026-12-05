@@ -206,6 +206,9 @@ internal sealed class NativeStatsMenu
     /// <summary>Debug build: open, faded in and showing the current state.</summary>
     internal bool DebugSettled => _visible && _anim >= 1f && !_dirty;
 
+    /// <summary>Debug build: the menu catches clicks (not a peek).</summary>
+    internal bool DebugClickable => _visible && _group.blocksRaycasts;
+
     /// <summary>Debug build: completeness of the theme the menu was built with (see NativeTheme.MaxScore).</summary>
     internal int DebugThemeScore => _builtScore;
 
@@ -232,8 +235,11 @@ internal sealed class NativeStatsMenu
 
     // ---------------------------------------------------------------- open / close
 
-    /// <summary>Show the menu; does nothing if it can't be built right now (no game font found yet).</summary>
-    public void Open()
+    /// <summary>
+    /// Show the menu; does nothing if it can't be built right now (no game font found yet). Not interactive = a peek:
+    /// shown, but no clicks or hover (the game keeps the mouse).
+    /// </summary>
+    public void Open(bool interactive)
     {
         if (_visible || !EnsureBuilt()) return;
         EnsureEventSystem();
@@ -242,10 +248,16 @@ internal sealed class NativeStatsMenu
         _dirty = true;
         _lobbyCheckAt = 0f;
         _root!.SetActive(true);
-        _group.blocksRaycasts = true;
-        _group.interactable = true;
+        SetInteractive(interactive);
         Refresh();
         ApplyAnimation();
+    }
+
+    public void SetInteractive(bool on)
+    {
+        if (!_visible) return;
+        _group.blocksRaycasts = on;
+        _group.interactable = on;
     }
 
     public void Close()
@@ -369,7 +381,7 @@ internal sealed class NativeStatsMenu
     /// <summary>Grid hover (Runner.LateUpdate).</summary>
     public void LateTick()
     {
-        if (_root == null || !_visible || _anim < 0.5f) return;
+        if (_root == null || !_visible || !_group.interactable || _anim < 0.5f) return;
 #if DEBUG
         if (AutoScreenshots.Running) return; // unattended: no hover, wherever the real pointer happens to be
 #endif
@@ -1113,7 +1125,7 @@ internal sealed class NativeStatsMenu
 
     // ---------------------------------------------------------------- refresh
 
-    private void SelectTab(int tab)
+    public void SelectTab(int tab)
     {
         if (StatsModel.Tab == tab) return;
         StatsModel.Tab = tab;

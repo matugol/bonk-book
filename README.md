@@ -21,7 +21,9 @@ A Super Battle Golf mod that keeps score of who knocked out whom.
 
 ## Controls and settings
 
-- **K** opens and closes the menu.
+- **Tap K** to open the menu, tap it again (or **Esc**) to close it.
+- **Hold K** to peek: the menu shows while you hold the key and you can keep playing (move, look, swing). Let go to close it.
+- **Tab** switches between the Lobby and Rivals tabs while the menu is shown. The game's own Tab scoreboard stays closed meanwhile.
 - Settings are in `<game folder>\BepInEx\config\com.matugol.sbg.bonkbook.cfg` (created on the first start):
 
 | Setting | Default | |

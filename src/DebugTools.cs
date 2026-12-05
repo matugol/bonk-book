@@ -1116,6 +1116,8 @@ internal sealed class AutoScreenshots : MonoBehaviour
             yield return StartCoroutine(Shot(StatsModel.TabRivals, CellMode.Both, true, $"rivals-{label}"));
         }
 
+        yield return StartCoroutine(PeekCheck());
+
         // Back to the defaults, then the game's own Tab scoreboard (only exists in a lobby).
         Apply(StatsModel.TabLobby, CellMode.Knockouts, StatsMenu.Instance?.DebugGridShading?.Value ?? true);
         Step("close menu", () => StatsMenu.Instance?.Close());
@@ -1137,6 +1139,68 @@ internal sealed class AutoScreenshots : MonoBehaviour
         }
         _finished = true;
     }
+
+    /// <summary>
+    /// Hold and tap of the toggle key, driven through the Runner's own path (StatsMenu.Open(peek) + Runner.DebugHold
+    /// standing in for the key), plus Tab: NextTab and the game's Scoreboard.Show() (blocked while the menu is shown).
+    /// Leaves the menu closed. Mismatches count as failed steps.
+    /// </summary>
+    private IEnumerator PeekCheck()
+    {
+        var menu = StatsMenu.Instance;
+        if (menu == null) yield break;
+        menu.Close();
+        yield return new WaitForSecondsRealtime(0.5f);
+
+        // Hold: shown, not clickable, game input and cursor untouched; Tab switches tabs, the scoreboard stays shut.
+        Runner.DebugHold = true;
+        menu.Open(peek: true);
+        yield return new WaitForSecondsRealtime(0.6f);
+        Expect("hold: shown as a peek", menu.Visible && menu.Peeking && !menu.Interactive);
+        Expect("hold: not clickable", menu.DebugNative?.DebugClickable == false);
+        Expect("hold: game input not paused", !GameInputPaused());
+        int tab = StatsModel.Tab;
+        menu.NextTab();
+        Expect("hold: Tab switched tabs", StatsModel.Tab != tab);
+        yield return new WaitForSecondsRealtime(0.3f);
+        yield return new WaitForEndOfFrame();
+        Capture("peek-tab");
+        if (ScoreboardInScene())
+        {
+            Step("show scoreboard (peek)", () => ShowScoreboard(true));
+            yield return new WaitForSecondsRealtime(0.3f);
+            Expect("hold: scoreboard kept closed", !ScoreboardVisible());
+            Step("hide scoreboard (peek)", () => ShowScoreboard(false));
+        }
+        Runner.DebugHold = false;
+        yield return null;
+        yield return null;
+        Expect("hold released: closed", !menu.Visible);
+        menu.NextTab(); // back to the tab it was on
+
+        // Tap: stays open as the full menu (clickable, game input paused).
+        yield return new WaitForSecondsRealtime(0.5f);
+        Runner.DebugHold = true;
+        menu.Open(peek: true);
+        yield return null;
+        Runner.DebugHold = false;
+        yield return new WaitForSecondsRealtime(0.3f);
+        Expect("tap: open as the full menu", menu.Visible && !menu.Peeking && menu.Interactive);
+        Expect("tap: clickable", menu.DebugNative?.DebugClickable == true);
+        Expect("tap: game input paused", GameInputPaused());
+        menu.Close();
+        yield return new WaitForSecondsRealtime(0.5f);
+        Expect("closed: game input back", !GameInputPaused());
+    }
+
+    private void Expect(string what, bool ok)
+    {
+        if (!ok) _failed++;
+        Note($"peek check: {what}: {(ok ? "ok" : "FAILED")}");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool GameInputPaused() => (InputManager.CurrentModeMask & InputMode.Paused) != 0;
 
     /// <summary>Opens the stats menu if it isn't open, retrying until the game's UI font is loaded; sets _failure on timeout.</summary>
     private IEnumerator OpenMenu()
@@ -1211,6 +1275,7 @@ internal sealed class AutoScreenshots : MonoBehaviour
             yield return StartCoroutine(Shot(tab, cells, true, name, range: range));
         }
         Step("Steam avatar check", () => DebugTools.CheckSteamAvatar(Path.Combine(_dir, "steam-avatar-after.png")));
+        yield return StartCoroutine(PeekCheck());
 
         // The game's Tab scoreboard with the 6-player lobby (see ShowcaseScoreboard).
         Step("close menu", () => StatsMenu.Instance?.Close());

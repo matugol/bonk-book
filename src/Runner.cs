@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using BepInEx.Configuration;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
 
 namespace BonkBook;
 
@@ -10,11 +11,18 @@ namespace BonkBook;
 /// Drives the per-frame work (toggle key, cursor, game input, identity polling, debounced saving) and the stats menu
 /// (a uGUI canvas, created as a child of this object).
 ///
+/// The toggle key opens the menu on press. Released within <see cref="TapSeconds"/> it stays open as a full menu
+/// (game input blocked, cursor free); held longer it is a peek: shown only while the key is down, with game input and
+/// the cursor left alone. Until the key is released the menu is in peek mode either way.
+///
 /// Lives on its own hidden DontDestroyOnLoad GameObject instead of the BepInEx manager object, because in
 /// some Unity games "BepInEx_Manager" gets destroyed on a scene load, which would silently stop Update.
 /// </summary>
 internal sealed class Runner : MonoBehaviour
 {
+    /// <summary>A press of the toggle key shorter than this is a tap (menu stays open); longer is a peek.</summary>
+    private const float TapSeconds = 0.25f;
+
     private ConfigEntry<Key> _toggleKey = null!;
     private StatsMenu _menu = null!;
 
@@ -22,6 +30,11 @@ internal sealed class Runner : MonoBehaviour
     private bool _cursorHandlingBroken;
     private bool _inputBlockedByUs;
     private bool _inputBlockingBroken;
+
+#if DEBUG
+    /// <summary>Debug build: the auto screenshots (DebugTools.cs) hold the toggle key without a keyboard.</summary>
+    internal static bool DebugHold;
+#endif
 
     internal static void Create(ConfigEntry<Key> toggleKey, ConfigEntry<bool> gridShading, ConfigEntry<CellMode> cellMode)
     {
@@ -36,9 +49,10 @@ internal sealed class Runner : MonoBehaviour
     {
         // The game uses the new Input System; legacy UnityEngine.Input may be disabled.
         var keyboard = Keyboard.current;
+        var toggleKey = keyboard != null ? Control(keyboard, _toggleKey.Value) : null;
         if (keyboard != null)
         {
-            bool toggle = Pressed(keyboard, _toggleKey.Value);
+            bool toggle = toggleKey != null && toggleKey.wasPressedThisFrame;
 #if DEBUG
             // Ctrl+F-keys are the Debug build's hotkeys; don't let Ctrl+<toggle> also toggle the window.
             if (DebugTools.Enabled && keyboard.ctrlKey.isPressed) toggle = false;
@@ -46,9 +60,13 @@ internal sealed class Runner : MonoBehaviour
             if (toggle)
             {
                 var typing = InputGuard.TypingReason();
-                if (typing == null) _menu.Toggle();
-                else Plugin.Log.LogDebug($"Toggle key {_toggleKey.Value} ignored: {typing}.");
+                if (typing != null) Plugin.Log.LogDebug($"Toggle key {_toggleKey.Value} ignored: {typing}.");
+                else if (_menu.Visible) _menu.Close();
+                else _menu.Open(peek: true);
             }
+            // Tab flips Lobby / Rivals (the game's own Tab scoreboard is held back meanwhile, see ScoreboardShowPatch).
+            if (_menu.Visible && keyboard.tabKey.wasPressedThisFrame && InputGuard.TypingReason() == null)
+                _menu.NextTab();
             // Usually the game's own Esc handling reaches StatsMenu.ConsumeEscape first (see MenuInputPatches).
             if (_menu.Visible && keyboard.escapeKey.wasPressedThisFrame) StatsMenu.ConsumeEscape();
 #if DEBUG
@@ -56,6 +74,11 @@ internal sealed class Runner : MonoBehaviour
 #endif
         }
 
+        bool held = toggleKey != null && toggleKey.isPressed;
+#if DEBUG
+        held |= DebugHold;
+#endif
+        UpdatePeek(held);
         _menu.Tick();
         UpdateInputBlock();
         UpdateCursor();
@@ -63,18 +86,26 @@ internal sealed class Runner : MonoBehaviour
         ScoreboardColumns.Tick(Plugin.Tracker.Version);
     }
 
-    private static bool Pressed(Keyboard keyboard, Key key)
+    private static KeyControl? Control(Keyboard keyboard, Key key)
     {
-        if (key == Key.None) return false;
+        if (key == Key.None) return null;
         try
         {
-            return keyboard[key].wasPressedThisFrame;
+            return keyboard[key];
         }
         catch (ArgumentException)
         {
             // Key value not valid for Keyboard (e.g. hand-edited config); ignore.
-            return false;
+            return null;
         }
+    }
+
+    /// <summary>On release of the toggle key that opened the menu: a tap keeps it open as a full menu, a hold closes it.</summary>
+    private void UpdatePeek(bool held)
+    {
+        if (!_menu.Peeking || held) return;
+        if (_menu.PeekSeconds < TapSeconds) _menu.EndPeek();
+        else _menu.Close();
     }
 
     private void UpdateCursor()
@@ -82,7 +113,7 @@ internal sealed class Runner : MonoBehaviour
         try
         {
             if (_cursorHandlingBroken) return;
-            if (_menu.Visible)
+            if (_menu.Interactive)
             {
                 // Re-assert every frame: the game's full-screen messages clear the flag when they close.
                 if (!CursorManager.isCursorForceUnlocked)
@@ -108,9 +139,9 @@ internal sealed class Runner : MonoBehaviour
     }
 
     /// <summary>
-    /// While the menu is visible, holds the game in InputMode.Paused - the same mode its pause menu uses: the
+    /// While the menu is open (not peeking), holds the game in InputMode.Paused - the same mode its pause menu uses: the
     /// Gameplay/Ingame/Camera/Hotkeys action maps are off, UI is on, voice chat keeps working. Evaluated every
-    /// frame from Visible, so every way the menu can close (K, Esc, X, scene change, match end, native UI
+    /// frame from Interactive, so every way the menu can close (K, Esc, X, scene change, match end, native UI
     /// failure) releases it on the next frame. The mask is a flag set, not ref-counted, so we only release it if
     /// we set it and the real pause menu isn't up.
     /// </summary>
@@ -119,7 +150,7 @@ internal sealed class Runner : MonoBehaviour
         if (_inputBlockingBroken) return;
         try
         {
-            if (_menu.Visible)
+            if (_menu.Interactive)
             {
                 // Re-assert every frame in case something else cleared the flag while we are open.
                 if (!InputModeHas(InputMode.Paused))

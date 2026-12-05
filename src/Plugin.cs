@@ -36,6 +36,7 @@ public class Plugin : BaseUnityPlugin
         (typeof(CourseEndPatch), CourseEndPatch.HookName),
         (typeof(PauseMenuPausePatch), PauseMenuPausePatch.HookName),
         (typeof(MenuExitPatch), MenuExitPatch.HookName),
+        (typeof(ScoreboardShowPatch), ScoreboardShowPatch.HookName),
     };
 
     private void Awake()
@@ -45,7 +46,8 @@ public class Plugin : BaseUnityPlugin
         // UnityEngine.InputSystem.Key (new Input System). BepInEx's KeyboardShortcut uses the legacy
         // UnityEngine.Input API, which this game may not have enabled, so it is not used here.
         _toggleKey = Config.Bind("General", "ToggleKey", Key.K,
-            "Key that shows/hides the stats window (UnityEngine.InputSystem.Key name, e.g. K, F8, F9). None disables it. " +
+            "Key for the stats window (UnityEngine.InputSystem.Key name, e.g. K, F8, F9): tap to open/close it, hold to peek " +
+            "(shown while held, you can keep playing). None disables it. " +
             "Ignored while you are typing (chat, dev console, any focused text field).");
         var sbEnabled = Config.Bind("Scoreboard", "Enabled", true,
             "Add two columns to the game's Tab scoreboard: 'Taken' (how often each player was knocked out this match) and " +
