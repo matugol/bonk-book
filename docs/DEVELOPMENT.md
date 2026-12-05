@@ -4,7 +4,7 @@ Technical reference: how tracking works, every config entry, the data format, th
 
 BepInEx 5 plugin for Super Battle Golf (Unity 6000.3, Mono) that tracks knockouts and eliminations: **yours** per opponent, and **lobby-wide** between any two players. Shown in an in-game menu (**K**) drawn in the game's own style, and as two columns on the game's Tab scoreboard ("Taken" and "vs You"). All-time stats are saved locally and, optionally, in Steam Cloud.
 
-GUID: `com.matias.sbg.bonkbook` · Version: 0.7.0
+GUID: `com.matugol.sbg.bonkbook` · Version: 0.8.0
 
 ## What is tracked
 
@@ -66,7 +66,7 @@ The mod reads the same kill-feed messages the game shows every player. It is a p
   - Each card shows its title, then one line with the avatar, the player and, on the right, a big knockout tally *YOU–THEM* (your KOs on them in green, theirs on you in red; both colours adjusted to read on the card). Nemesis shows their number larger, Favourite victim yours, Closest rivalry both the same size. Both numbers and the dash are centred on one line through the middle of the big digits (from the font's glyph metrics, not the baseline), and that line is also the centre of the avatar and of the name's cap height.
   - Avatars (rows and cards): the player's lobby icon if they are in your lobby, else their Steam avatar if their key has a SteamID64 (`steam:` keys, or `eos:` keys with a known Steam alias), else the game's default face. Steam avatars are loaded the way the game's lobby browser loads friends' icons (`PlayerIconManager.AllocateIcon` + `GetPlatformPlayerIcon`, medium size): the sprite shows the default face until Steam delivers the picture, which is then copied into it, so rows already on screen update by themselves. One sprite per SteamID for the game session, only for rows actually built (`src/SteamAvatars.cs`); nothing is saved. Without Steam (EOS / offline) everyone not in the lobby keeps the default face.
   - Large numbers (3-4 digits) shrink to fit everywhere: grid cells (abbreviated from 1,000, see above; text keeps 6 px padding inside each cell and shrinks its font down to 8 pt instead), card tallies, the side panel, the Rivals columns and the scoreboard's "vs You" column (which only auto-sizes for values of 100+, so normal values look exactly as before).
-- **Resetting all-time stats:** there is no button for it. Close the game and delete the stats file (`<game>\BepInEx\config\com.matias.sbg.bonkbook.stats.json`, see "Files"). With Steam Cloud on, the cloud copy follows: on the next start the old cloud copy is kept as a local backup and replaced by the fresh stats (see "Steam Cloud"). Keep the `.cfg` file: it remembers that this PC has synced, which is what tells a deliberate delete apart from a new PC.
+- **Resetting all-time stats:** there is no button for it. Close the game and delete the stats file (`<game>\BepInEx\config\com.matugol.sbg.bonkbook.stats.json`, see "Files"). With Steam Cloud on, the cloud copy follows: on the next start the old cloud copy is kept as a local backup and replaced by the fresh stats (see "Steam Cloud"). Keep the `.cfg` file: it remembers that this PC has synced, which is what tells a deliberate delete apart from a new PC.
 - While the menu is open, the mouse cursor is unlocked and the game is put in the same input state as its own pause menu (no camera, movement or swings; voice chat keeps working). Both are restored when the menu closes, however it closes (K, Esc, X, scene change, match end).
 - Content is rebuilt only when the stats change, you switch tab/range/sort/cells, type in the search box, a match starts/ends, or the lobby's players change (checked once per second while open).
 
@@ -101,13 +101,13 @@ Two columns right of the game's knockouts column, before Ping: **Taken**, then *
 1. Download **BepInExPack** 5.4.23.x for Super Battle Golf (Thunderstore) and extract it into the game folder, so that `BepInEx\`, `winhttp.dll` and `doorstop_config.ini` sit next to `Super Battle Golf.exe`.
 2. Run the game once so BepInEx creates its folders, then close it.
 3. Create the folder `<game>\BepInEx\plugins\BonkBook\` and copy `BonkBook.dll` into it, so the plugin is `<game>\BepInEx\plugins\BonkBook\BonkBook.dll`.
-4. Launch the game. `<game>\BepInEx\LogOutput.log` should contain `Hooks active: Knockout, SelfKnockout, Elimination, SelfElimination, Scoreboard, CourseStart, CourseEnd, EscPause, EscMenuBack` and `Bonk Book 0.7.0 loaded. Stats file: <path>. Toggle window with K.`
+4. Launch the game. `<game>\BepInEx\LogOutput.log` should contain `Hooks active: Knockout, SelfKnockout, Elimination, SelfElimination, Scoreboard, CourseStart, CourseEnd, EscPause, EscMenuBack` and `Bonk Book 0.8.0 loaded. Stats file: <path>. Toggle window with K.`
 
 Each recorded event is logged at Debug level (the lines include other players' Steam IDs), e.g. `KO: You -> Bob [steam:7656...]`, `Elim: Alice -> You [...]`, `Lobby KO: Alice -> Bob [steam:... -> steam:...]`. Ignored events (teammates, duplicates, driving range) and ignored toggle-key presses (with the reason, e.g. `text chat open`) are logged at Debug level.
 
 ## Files
 
-- **Config:** `<game>\BepInEx\config\com.matias.sbg.bonkbook.cfg`
+- **Config:** `<game>\BepInEx\config\com.matugol.sbg.bonkbook.cfg`
   - `[General] ToggleKey`: default `K`. A [`UnityEngine.InputSystem.Key`](https://docs.unity3d.com/Packages/com.unity.inputsystem@1.7/api/UnityEngine.InputSystem.Key.html) name (`K`, `F8`, `F9`, ...), or `None` to disable. The game uses the new Input System, so BepInEx's `KeyboardShortcut` (legacy input) is not used.
   - `[Window] GridShading`: default `true`. Heatmap shading of the Lobby grid (also switchable in the menu).
   - `[Scoreboard] Enabled`: default `true`. Adds the "Taken" and "vs You" columns to the Tab scoreboard. Read at startup.
@@ -117,13 +117,13 @@ Each recorded event is logged at Debug level (the lines include other players' S
   - `[Debug] EnableDebugKeys`, `AutoScreenshots`, `AutoScreenshotsQuit`: only registered by the Debug build, see "Debug build".
   - While the menu is open the mouse cursor is always unlocked and the game is in its pause-menu input mode (`InputMode.Paused`), so the camera doesn't move and clicks don't reach the game; both are released when the menu closes (the input mode not if the game's own pause menu is open).
   - Entries of older versions (`[General] ToggleKeyMigrated`, `FreeCursorWhileOpen`, `BlockGameInputWhileOpen`, `[Window] X`, `Y`, `Style`, `Scale`, `[Scoreboard] RangeMigrated`) are no longer used; BepInEx keeps them in the file, you can delete them.
-- **Stats:** `<game>\BepInEx\config\com.matias.sbg.bonkbook.stats.json` (all-time only)
+- **Stats:** `<game>\BepInEx\config\com.matugol.sbg.bonkbook.stats.json` (all-time only)
   - JSON with `SchemaVersion` (3), `Totals` (incl. `HolesPlayed` and `MatchesFinished`), `Opponents` (your stats per opponent incl. `HolesTogether` / `MatchesTogether`, keyed by `steam:<SteamID64>`, `eos:<EOS product user id>` or `name:<display name>`), `Pairs` (lobby-wide: `Attacker`, `Victim` keys, `Knockouts`, `Eliminations`; events involving you are not in here, they are in `Opponents`), `Names` (last known name per key used in `Pairs`), `SteamIdByPuid` (aliases used to merge entries, applied to `Opponents` and `Pairs`) and, only on a copy restored from a trimmed Steam Cloud copy, `"Trimmed": true`.
   - Files from older schemas load as they are (every later field is additive and starts empty). Before 0.6.0 the holes counter was saved as `MatchesPlayed`; such a file still loads, that one count starts again at 0 (and it is not read as matches played, which is why that counter is called `MatchesFinished`).
   - Saved at most every 5 s while something changed, at the end of each hole, and when the game quits. The save writes a temporary file and then replaces the old one.
   - If the file is corrupt or in an unknown format, it is moved to a backup (see below) and a fresh one is started (a warning is logged).
   - `LastSavedUtc` is the save timestamp used to pick the newer of the local and cloud copies.
-- **Backups:** before anything other than a normal save overwrites the stats file (the Steam Cloud copy wins, an unreadable file), it is copied (an unreadable file is moved) to `<stats file>.<yyyyMMdd-HHmmss>.bak`, e.g. `com.matias.sbg.bonkbook.stats.json.20261204-182233.bak`. The newest 5 are kept; older ones of this pattern are deleted (other `.bak` files, e.g. from older versions, are left alone). When the local stats replace the cloud copy after a reset or because the cloud copy was trimmed (see "Steam Cloud"), the old cloud copy is written to a backup with the same naming. Each backup is logged at Info level: `Backed up ... : <path>`. With the Debug build's debug keys on, the same happens for the debug stats file.
+- **Backups:** before anything other than a normal save overwrites the stats file (the Steam Cloud copy wins, an unreadable file), it is copied (an unreadable file is moved) to `<stats file>.<yyyyMMdd-HHmmss>.bak`, e.g. `com.matugol.sbg.bonkbook.stats.json.20261204-182233.bak`. The newest 5 are kept; older ones of this pattern are deleted (other `.bak` files, e.g. from older versions, are left alone). When the local stats replace the cloud copy after a reset or because the cloud copy was trimmed (see "Steam Cloud"), the old cloud copy is written to a backup with the same naming. Each backup is logged at Info level: `Backed up ... : <path>`. With the Debug build's debug keys on, the same happens for the debug stats file.
 
 ### Steam Cloud
 
@@ -153,7 +153,7 @@ dotnet build -c Debug
 
 Output: `bin\Debug\netstandard2.1\BonkBook.dll` (install it instead of the release DLL). All debug-only code lives in `src/DebugTools.cs` (inside `#if DEBUG`).
 
-1. The Debug build adds `[Debug] EnableDebugKeys` (default `false`) to the config. Set it to `true` and start the game. The log shows `DEBUG KEYS ON: using <...>\com.matias.sbg.bonkbook.stats.debug.json`; the menu footer shows `[DEBUG MODE]`, and your own scoreboard row shows a sample `3 / 1` in the "vs You" column.
+1. The Debug build adds `[Debug] EnableDebugKeys` (default `false`) to the config. Set it to `true` and start the game. The log shows `DEBUG KEYS ON: using <...>\com.matugol.sbg.bonkbook.stats.debug.json`; the menu footer shows `[DEBUG MODE]`, and your own scoreboard row shows a sample `3 / 1` in the "vs You" column.
 2. Hold **Ctrl** and press:
 
 | Keys | Injected event |

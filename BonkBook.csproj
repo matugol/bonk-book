@@ -7,10 +7,10 @@
     <Nullable>enable</Nullable>
     <AssemblyName>BonkBook</AssemblyName>
     <RootNamespace>BonkBook</RootNamespace>
-    <Version>0.7.0</Version>
+    <Version>0.8.0</Version>
 
     <!-- Consumed by BepInEx.PluginInfoProps to generate the MyPluginInfo class. -->
-    <BepInExPluginGuid>com.matias.sbg.bonkbook</BepInExPluginGuid>
+    <BepInExPluginGuid>com.matugol.sbg.bonkbook</BepInExPluginGuid>
     <BepInExPluginName>Bonk Book</BepInExPluginName>
     <BepInExPluginVersion>$(Version)</BepInExPluginVersion>
 

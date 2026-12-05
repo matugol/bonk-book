@@ -22,7 +22,7 @@ A Super Battle Golf mod that keeps score of who knocked out whom.
 ## Controls and settings
 
 - **K** opens and closes the menu.
-- Settings are in `<game folder>\BepInEx\config\com.matias.sbg.bonkbook.cfg` (created on the first start):
+- Settings are in `<game folder>\BepInEx\config\com.matugol.sbg.bonkbook.cfg` (created on the first start):
 
 | Setting | Default | |
 |---|---|---|
@@ -32,7 +32,7 @@ A Super Battle Golf mod that keeps score of who knocked out whom.
 
 ## Your stats
 
-All-time stats are saved in `<game folder>\BepInEx\config\com.matias.sbg.bonkbook.stats.json`. Bonk Book also keeps a copy in your Steam Cloud, so your stats follow you to another PC.
+All-time stats are saved in `<game folder>\BepInEx\config\com.matugol.sbg.bonkbook.stats.json`. Bonk Book also keeps a copy in your Steam Cloud, so your stats follow you to another PC.
 
 **To reset:** close the game and delete the stats file. Keep the `.cfg` file: it tells Bonk Book the stats were reset on purpose, so the cloud copy is replaced instead of restored. The old copy is kept as a `.bak` file next to the stats.
 
