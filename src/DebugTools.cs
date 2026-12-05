@@ -608,8 +608,9 @@ internal static partial class ScoreboardColumns
     private static ScoreboardEntry? _pendingDump;
     private static bool _dumpedScoreboard;
 
-    static partial void DebugOnPopulate(ScoreboardEntry entry)
+    static partial void DebugOnPopulate(ScoreboardEntry entry, ulong playerGuid)
     {
+        ShowcaseScoreboard.Fill(entry, playerGuid);
         // Dumped on the next frame, after a layout pass, so RectTransform sizes are real.
         if (!DebugTools.Enabled || _dumpedRow) return;
         _dumpedRow = true;
@@ -742,6 +743,123 @@ internal static partial class ScoreboardColumns
         if (string.IsNullOrEmpty(s)) return "";
         s = s!.Replace("\n", " ");
         return s.Length > 40 ? s.Substring(0, 40) + "..." : s;
+    }
+
+    static partial void DebugKey(ulong playerGuid, ref string? key) => ShowcaseScoreboard.KeyOf(playerGuid, ref key);
+}
+
+// ---------------------------------------------------------------- showcase: a full Tab scoreboard
+
+/// <summary>
+/// The showcase's scoreboard shot. An offline lobby's scoreboard only has your row, so while <see cref="Active"/> the
+/// game's own Scoreboard.Refresh is handed the 6-player showcase lobby (you + five heroes) at the end of a 9-hole
+/// course, through postfixes on CourseManager's sorted player states and local player state. Ranks, medals, colours
+/// and rows are the game's. Each hero row's name, portrait and ping are set after PopulateWith (<see cref="Fill"/>),
+/// and its "vs You" cell reads This match for the hero's debug key (<see cref="KeyOf"/>). The knockouts column is
+/// This match too: everyone each player knocked out, you included.
+/// </summary>
+internal static class ShowcaseScoreboard
+{
+    private const ulong GuidBase = 0xB0B0_0000_0000_0000;
+    private const int Par = 4; // per hole
+
+    // Final standings, by score. Name null = you (your own player state, with these numbers).
+    private static readonly (string? Name, int Score, int Wins, int Finished, int VsPar, int Ping,
+        StrokesUnderParType Best, float ChipIn, float AvgTime, int Pickups)[] Standings =
+    {
+        ("Haze",       865, 3, 9, -4,  38, StrokesUnderParType.Eagle,  18.6f, 41.2f, 14),
+        (null,         790, 2, 9, -2,   0, StrokesUnderParType.Birdie, 12.4f, 47.8f, 11),
+        ("Infernus",   655, 2, 8,  1,  64, StrokesUnderParType.Birdie,  0f,   52.5f,  9),
+        ("Lady Geist", 615, 1, 9,  3,  27, StrokesUnderParType.Par,     7.9f, 58.1f, 16),
+        ("Abrams",     490, 1, 7,  6,  92, StrokesUnderParType.Birdie,  0f,   63.4f,  7),
+        ("Seven",      355, 0, 6,  9, 143, StrokesUnderParType.Par,     0f,   71.0f,  5),
+    };
+
+    private static readonly List<CourseManager.PlayerState> States = new();
+    private static CourseManager.PlayerState _local;
+
+    public static bool Active { get; private set; }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Begin(Harmony harmony, StatsView match)
+    {
+        var own = CourseManager.GetLocalPlayerState();
+        States.Clear();
+        for (int i = 0; i < Standings.Length; i++)
+        {
+            var r = Standings[i];
+            var s = r.Name == null ? own : new CourseManager.PlayerState(GuidBase + (ulong)i, i + 1, true, false, false, Team.None, 0);
+            s.courseScore = r.Score;
+            s.wins = r.Wins;
+            s.finishes = r.Finished;
+            s.courseParOnFinishedHoles = Par * r.Finished;
+            s.courseStrokesOnFinishedHoles = Par * r.Finished + r.VsPar;
+            s.bestHoleScore = r.Best;
+            s.longestChipIn = r.ChipIn;
+            s.avgFinishTime = r.AvgTime;
+            s.itemPickups = r.Pickups;
+            if (r.Name == null)
+            {
+                s.courseKnockouts = match.Totals.KnockoutsDealt;
+                s.courseKnockedOut = match.Totals.KnockoutsReceived;
+                _local = s;
+            }
+            else
+            {
+                s.courseKnockouts = Knockouts(match, DebugTools.KeyPrefix + r.Name, by: true);
+                s.courseKnockedOut = Knockouts(match, DebugTools.KeyPrefix + r.Name, by: false);
+            }
+            States.Add(s);
+        }
+        harmony.Patch(AccessTools.Method(typeof(CourseManager), nameof(CourseManager.GetSortedPlayerStatesInternal)),
+            postfix: new HarmonyMethod(typeof(ShowcaseScoreboard), nameof(AfterSortedStates)));
+        harmony.Patch(AccessTools.Method(typeof(CourseManager), nameof(CourseManager.GetLocalPlayerState)),
+            postfix: new HarmonyMethod(typeof(ShowcaseScoreboard), nameof(AfterLocalState)));
+        Active = true;
+    }
+
+    public static void End() => Active = false;
+
+    /// <summary>This match's knockouts by (or on) a hero: against you plus between the others.</summary>
+    private static int Knockouts(StatsView match, string key, bool by)
+    {
+        int n = 0;
+        if (match.Opponents.TryGetValue(key, out var o)) n = by ? o.KnockedMeOut : o.KnockedOutByMe;
+        foreach (var p in match.Pairs)
+            if ((by ? p.Attacker : p.Victim) == key) n += p.Knockouts;
+        return n;
+    }
+
+    private static void AfterSortedStates(List<CourseManager.PlayerState> __result)
+    {
+        if (!Active || __result == null) return;
+        __result.Clear();
+        __result.AddRange(States);
+    }
+
+    private static void AfterLocalState(ref CourseManager.PlayerState __result)
+    {
+        if (Active) __result = _local;
+    }
+
+    private static string? HeroOf(ulong guid) =>
+        guid >= GuidBase && guid - GuidBase < (ulong)Standings.Length ? Standings[guid - GuidBase].Name : null;
+
+    /// <summary>A hero's row: the game found no player for the guid, so it has no name, the default face and no ping.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Fill(ScoreboardEntry entry, ulong guid)
+    {
+        if (HeroOf(guid) is not { } hero) return;
+        int ping = Standings[guid - GuidBase].Ping;
+        entry.name.text = hero;
+        if (DebugTools.Avatars.TryGetValue(hero, out var icon)) entry.playerIcon.sprite = icon;
+        entry.ping.text = ping.ToString();
+        entry.pingIcon.sprite = entry.pingIcons[Mathf.Min(ping / entry.pingQualityInterval, entry.pingIcons.Length - 1)];
+    }
+
+    public static void KeyOf(ulong guid, ref string? key)
+    {
+        if (HeroOf(guid) is { } hero) key = DebugTools.KeyPrefix + hero;
     }
 }
 
@@ -1085,6 +1203,28 @@ internal sealed class AutoScreenshots : MonoBehaviour
             yield return StartCoroutine(Shot(tab, cells, true, name, range: range));
         }
         Step("Steam avatar check", () => DebugTools.CheckSteamAvatar(Path.Combine(_dir, "steam-avatar-after.png")));
+
+        // The game's Tab scoreboard with the 6-player lobby (see ShowcaseScoreboard).
+        Step("close menu", () => StatsMenu.Instance?.Close());
+        Step("scoreboard: lobby", () => Plugin.Tracker.ShowcaseLobby(six: true));
+        _harmony ??= new Harmony(MyPluginInfo.PLUGIN_GUID + ".autoscreenshots");
+        if (!Step("scoreboard: players", () => ShowcaseScoreboard.Begin(_harmony, Plugin.Tracker.Match))) yield break;
+        // The scoreboard is part of the HUD: show the HUD again (power bar, name tags and button prompts stay hidden).
+        Step("HUD", () =>
+        {
+            GameManager.UnhideUiGroup(UiHidingGroup.HUD);
+            HudManager.Show(instant: true);
+        });
+        yield return new WaitForSecondsRealtime(0.5f);
+        if (Step("show scoreboard", () => ShowScoreboard(true)))
+        {
+            yield return new WaitForSecondsRealtime(1.5f);
+            yield return new WaitForEndOfFrame();
+            Capture("scoreboard");
+            Step("hide scoreboard", () => ShowScoreboard(false));
+            yield return new WaitForSecondsRealtime(0.5f);
+        }
+        ShowcaseScoreboard.End();
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

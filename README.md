@@ -11,7 +11,8 @@ A Super Battle Golf mod that keeps score of who knocked out whom.
 - **Lobby tab:** a grid of everyone in your lobby, attacker by victim, with row and column totals. Show knockouts, eliminations or both. Cells are shaded by value, so the one-sided rivalries stand out.
 - **Rivals tab:** your record against everyone you have played with (with their Steam profile picture): knockouts and eliminations both ways, net score, holes and matches played together. Searchable and sortable. Cards on top name your **Nemesis**, **Favourite victim** and **Closest rivalry**.
 - **Three ranges:** this match, this session and all time.
-- **"vs You" column** on the game's Tab scoreboard: how often you knocked out each player, and they you.
+- **"vs You" column** on the game's Tab scoreboard: how often you knocked out each player, and they you.<br>
+  ![Tab scoreboard with the "vs You" column](docs/screenshots/scoreboard.png)
 - Knockouts and eliminations follow the game's own rules: teammate knockouts and anything on the driving range don't count.
 - The menu is built from the game's own UI pieces, so it looks like part of the game.
 

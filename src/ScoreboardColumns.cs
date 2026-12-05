@@ -99,9 +99,11 @@ internal static partial class ScoreboardColumns
         _shownVersion = -1; // [Scoreboard] Range changed at runtime: refresh the cells on the next tick
     }
 
-    // Debug build only (DebugTools.cs): one-time hierarchy dumps. Calls are removed in Release.
-    static partial void DebugOnPopulate(ScoreboardEntry entry);
+    // Debug build only (DebugTools.cs): one-time hierarchy dumps and the showcase's scoreboard rows. Calls are removed
+    // in Release.
+    static partial void DebugOnPopulate(ScoreboardEntry entry, ulong playerGuid);
     static partial void DebugTick();
+    static partial void DebugKey(ulong playerGuid, ref string? key);
 
     // ---------------------------------------------------------------- called from the PopulateWith postfix
 
@@ -110,7 +112,7 @@ internal static partial class ScoreboardColumns
         if (!_enabled || _disabled || entry == null) return;
         try
         {
-            DebugOnPopulate(entry);
+            DebugOnPopulate(entry, playerGuid);
             var row = GetOrCreateRow(entry);
             if (row == null) return;
             row.Guid = playerGuid;
@@ -632,7 +634,7 @@ internal static partial class ScoreboardColumns
         if (playerGuid != 0 && playerGuid == PlayerIdentity.LocalGuid)
         {
 #if DEBUG
-            if (DebugTools.Enabled)
+            if (DebugTools.Enabled && !AutoScreenshots.Showcase)
             {
                 big = DebugTools.LargeNumbers;
                 return big ? Pair(1234, 567) : Pair(3, 1); // sample values to preview the column solo
@@ -651,8 +653,9 @@ internal static partial class ScoreboardColumns
         int dealt = 0, received = 0;
         if (playerGuid != 0)
         {
-            var key = PlayerIdentity.Resolve(playerGuid).Key;
-            if (view.Opponents.TryGetValue(key, out var o))
+            string? key = null;
+            DebugKey(playerGuid, ref key);
+            if (view.Opponents.TryGetValue(key ?? PlayerIdentity.Resolve(playerGuid).Key, out var o))
             {
                 dealt = o.KnockedOutByMe;
                 received = o.KnockedMeOut;
