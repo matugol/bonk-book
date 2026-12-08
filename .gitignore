@@ -4,3 +4,4 @@ obj/
 .vs/
 /screenshots/
 .claude/worktrees/
+/secret/

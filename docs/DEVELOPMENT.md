@@ -4,7 +4,7 @@ Technical reference: how tracking works, every config entry, the data format, th
 
 BepInEx 5 plugin for Super Battle Golf (Unity 6000.3, Mono) that tracks knockouts and eliminations: **yours** per opponent, and **lobby-wide** between any two players. Shown in an in-game menu (**K**) drawn in the game's own style, and as two columns on the game's Tab scoreboard ("Taken" and "vs You"). All-time stats are saved locally and, optionally, in Steam Cloud.
 
-GUID: `com.matugol.sbg.bonkbook` · Version: 0.8.6
+GUID: `com.matugol.sbg.bonkbook` · Version: 0.8.8
 
 ## What is tracked
 
