@@ -1,6 +1,8 @@
 # Hands-free Debug auto-screenshot run (quiet-tests). Installs the Debug DLL + a test cfg, launches the exe directly
 # (never steam://), waits for done.txt, then restores everything it touched. Leftovers go to %TEMP%\bonkbook-test-leftovers\<timestamp>.
 # Build Debug first: dotnet build -c Debug
+# -Showcase needs the hero portraits in tools\showcase-avatars\<Name>.png (git-ignored, not published: Valve art); they are
+# copied into the game folder for the run and removed again afterwards.
 param([switch]$Showcase, [string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Super Battle Golf')
 $ErrorActionPreference = 'Stop'
 $game = $Game
@@ -12,10 +14,15 @@ $screens = Join-Path $bep 'BonkBook-screens'
 $key = 'HKCU:\Software\Brimstone\Super Battle Golf'
 $gameConfig = Join-Path $env:USERPROFILE 'AppData\LocalLow\Brimstone\Super Battle Golf\Config.json'
 $out = Join-Path $env:TEMP ('bonkbook-test-leftovers\' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$avatarSource = Join-Path $PSScriptRoot 'showcase-avatars'
+$avatars = Join-Path $screens 'avatars'
 
 if (Get-Process -Name 'Super Battle Golf' -ErrorAction SilentlyContinue) { Write-Output 'ABORT: game is running'; exit 1 }
 if (Test-Path $plugin) { Write-Output 'ABORT: plugins\BonkBook already exists (user install?)'; exit 1 }
 if (Test-Path $cfg) { Write-Output 'ABORT: a bonkbook cfg already exists in the game folder'; exit 1 }
+if (Test-Path $screens) { Write-Output 'ABORT: BepInEx\BonkBook-screens already exists in the game folder (left from a manual run?)'; exit 1 }
+$avatarFiles = @(Get-ChildItem (Join-Path $avatarSource '*.png') -ErrorAction SilentlyContinue)
+if ($Showcase -and $avatarFiles.Count -eq 0) { Write-Output "ABORT: no hero portraits in $avatarSource (needed for -Showcase; see docs\DEVELOPMENT.md)"; exit 1 }
 
 New-Item -ItemType Directory -Force (Join-Path $out 'before-logs') | Out-Null
 Copy-Item (Join-Path $bep 'LogOutput.log*') (Join-Path $out 'before-logs')
@@ -28,6 +35,11 @@ $focus = [W.U]::GetForegroundWindow()
 $focusProc = (Get-Process | Where-Object { $_.MainWindowHandle -eq $focus } | Select-Object -First 1).ProcessName
 Write-Output "foreground before: 0x$($focus.ToInt64().ToString('X')) ($focusProc)"
 
+if ($avatarFiles.Count -gt 0) {
+    New-Item -ItemType Directory -Force $avatars | Out-Null
+    Copy-Item $avatarFiles.FullName $avatars
+    Write-Output "copied $($avatarFiles.Count) hero portraits to the game folder"
+}
 New-Item -ItemType Directory -Force $plugin | Out-Null
 Copy-Item (Join-Path $PSScriptRoot '..\bin\Debug\netstandard2.1\BonkBook.dll') $plugin
 $sc = if ($Showcase) { 'true' } else { 'false' }
@@ -75,6 +87,7 @@ finally {
     $configHashAfter = if (Test-Path $gameConfig) { (Get-FileHash $gameConfig).Hash } else { 'none' }
     Write-Output "game Config.json unchanged: $($configHash -eq $configHashAfter)"
     # Game folder back as it was.
+    if (Test-Path $avatars) { Remove-Item -Recurse -Force $avatars } # copies; the originals stay in tools\showcase-avatars
     if (Test-Path $screens) { Move-Item $screens (Join-Path $out 'BonkBook-screens') -Force }
     Move-Item $cfg (Join-Path $out 'com.matugol.sbg.bonkbook.cfg') -Force
     Remove-Item -Recurse -Force $plugin

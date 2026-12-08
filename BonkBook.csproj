@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>BonkBook</AssemblyName>
     <RootNamespace>BonkBook</RootNamespace>
-    <Version>0.8.8</Version>
+    <Version>0.9.0</Version>
 
     <!-- Consumed by BepInEx.PluginInfoProps to generate the MyPluginInfo class. -->
     <BepInExPluginGuid>com.matugol.sbg.bonkbook</BepInExPluginGuid>
@@ -81,9 +81,11 @@
     <Reference Include="UnityEngine.AudioModule"><HintPath>$(ManagedDir)UnityEngine.AudioModule.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 
-  <!-- The scoreboard's "Taken" header icon (ScoreboardColumns.TakenIcon), resource name BonkBook.assets.taken.png. -->
+  <!-- The scoreboard's "Taken" header icon (ScoreboardColumns.TakenIcon), resource name BonkBook.assets.taken.png, and
+       the Taken leader's L medal (ScoreboardColumns.LeaderMedal), BonkBook.assets.taken-leader.png. -->
   <ItemGroup>
     <EmbeddedResource Include="assets\taken.png" />
+    <EmbeddedResource Include="assets\taken-leader.png" />
   </ItemGroup>
 
   <!--
@@ -105,6 +107,8 @@
 
   <Target Name="ThunderstoreCheck">
     <Error Condition="'$(Configuration)' != 'Release'" Text="Thunderstore packages are built from the Release build: add -c Release." />
+    <!-- The version is set only above (<Version>); the changelog shipped in the package must have an entry for it. -->
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/CHANGELOG.md')), '(?m)^## $([System.Text.RegularExpressions.Regex]::Escape('$(Version)'))\s*$'))" Text="CHANGELOG.md has no '## $(Version)' heading: add the release notes for $(Version) first." />
   </Target>
 
   <Target Name="ThunderstoreBuild" DependsOnTargets="ThunderstoreCheck;Build">

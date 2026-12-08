@@ -1168,6 +1168,8 @@ internal sealed class AutoScreenshots : MonoBehaviour
         Expect("hold: shown as a peek", menu.Visible && menu.Peeking && !menu.Interactive);
         Expect("hold: not clickable", menu.DebugNative?.DebugClickable == false);
         Expect("hold: game input not paused", !GameInputPaused());
+        yield return new WaitForEndOfFrame();
+        Capture("peek");
         int tab = StatsModel.Tab;
         menu.NextTab();
         Expect("hold: Tab switched tabs", StatsModel.Tab != tab);

@@ -4,4 +4,6 @@ obj/
 .vs/
 /screenshots/
 .claude/worktrees/
-/secret/
+
+# Showcase hero portraits (tools/run-quiet.ps1 -Showcase)
+/tools/showcase-avatars/

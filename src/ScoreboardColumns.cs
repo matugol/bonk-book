@@ -66,6 +66,8 @@ internal static partial class ScoreboardColumns
         public readonly TMP_Text[] Texts = new TMP_Text[Columns.Length];
         public RectTransform Source = null!; // the original knockouts cell (child of the stats layout group)
         public ulong Guid;
+        public GameObject? TakenMedal; // the Taken cell's copy of the knockouts medal, showing the L medal (null: none)
+        public int Taken;              // value shown in the Taken cell
 
         public bool Alive => Entry != null && Array.TrueForAll(Cells, c => c != null);
 
@@ -97,6 +99,10 @@ internal static partial class ScoreboardColumns
     private static Transform? _staging;
     private static Sprite? _takenIcon;
     private static bool _takenIconLoaded;
+    private static Sprite? _leaderMedal;
+    private static bool _leaderMedalLoaded;
+    /// <summary>Name suffix of the Taken cell's medal copy (also how a reused cell's copy is found again).</summary>
+    private const string LeaderMedalSuffix = " (Bonk Book leader)";
 
     private static readonly Dictionary<int, Row> Rows = new();
     /// <summary>Row parents (entryParent / red / blue team parents) whose header was handled (instance ids).</summary>
@@ -129,6 +135,7 @@ internal static partial class ScoreboardColumns
             if (row == null) return;
             row.Guid = playerGuid;
             SetCells(row);
+            UpdateLeaderMedals();
         }
         catch (Exception e)
         {
@@ -179,6 +186,8 @@ internal static partial class ScoreboardColumns
                 foreach (var row in Rows.Values)
                     if (row.Alive) SetCells(row);
             }
+            UpdateLeaderMedals(); // every frame while shown: rows are pooled and (de)activated by the game after PopulateWith
+
         }
         catch (Exception e)
         {
@@ -244,14 +253,24 @@ internal static partial class ScoreboardColumns
                 added++;
             }
 
-            // Hide the clone's copy of the knockouts medal (it's a child of the cell in the original, if anywhere).
+            // The clone's copy of the knockouts medal (a child of the cell in the original, if anywhere): hidden; in
+            // the Taken cell it becomes the L medal, shown for the player knocked out most (UpdateLeaderMedals).
             if (medal != null && medal.transform != source && medal.transform.IsChildOf(source))
             {
                 var medalCopy = clone.transform.Find(UiKit.RelativePath(source, medal.transform));
+                if (medalCopy == null && i == TakenColumn) medalCopy = FindLeaderMedal(clone.transform); // reused cell
                 if (medalCopy != null)
                 {
                     medalCopy.gameObject.SetActive(false);
-                    medalCopy.name += " (Bonk Book hidden)"; // the game never touches the copy; keep it off
+                    if (i == TakenColumn && LeaderMedal(medal) is { } sprite && SetMedalSprite(medalCopy.gameObject, sprite))
+                    {
+                        if (!medalCopy.name.EndsWith(LeaderMedalSuffix, StringComparison.Ordinal)) medalCopy.name += LeaderMedalSuffix;
+                        row.TakenMedal = medalCopy.gameObject;
+                    }
+                    else if (!medalCopy.name.EndsWith(" (Bonk Book hidden)", StringComparison.Ordinal))
+                    {
+                        medalCopy.name += " (Bonk Book hidden)"; // the game never touches the copy; keep it off
+                    }
                 }
             }
 
@@ -593,6 +612,76 @@ internal static partial class ScoreboardColumns
         return _takenIcon;
     }
 
+    /// <summary>
+    /// The L medal (assets/taken-leader.png, embedded): the game's own silver scoreboard medal with a red ribbon and an
+    /// L. Same pixel size, pivot and pixels per unit as the game's medal sprite, so it sits exactly like it. Null if it
+    /// can't be loaded; then the Taken column has no medal.
+    /// </summary>
+    private static Sprite? LeaderMedal(GameObject gameMedal)
+    {
+        if (_leaderMedalLoaded) return _leaderMedal;
+        _leaderMedalLoaded = true;
+        try
+        {
+            var game = MedalImage(gameMedal)?.sprite;
+            using var stream = typeof(ScoreboardColumns).Assembly.GetManifestResourceStream("BonkBook.assets.taken-leader.png");
+            using var bytes = new MemoryStream();
+            stream!.CopyTo(bytes);
+            var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
+            if (!ImageConversion.LoadImage(tex, bytes.ToArray(), true)) throw new InvalidDataException("not a PNG");
+            tex.filterMode = game != null ? game.texture.filterMode : FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            var pivot = game != null && game.rect.width > 0f && game.rect.height > 0f
+                ? new Vector2(game.pivot.x / game.rect.width, game.pivot.y / game.rect.height)
+                : new Vector2(0.5f, 0.5f);
+            _leaderMedal = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), pivot, game != null ? game.pixelsPerUnit : 100f);
+            _leaderMedal.hideFlags = HideFlags.HideAndDontSave;
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogDebug($"Scoreboard: L medal not loaded, no medal in the Taken column: {e.Message}");
+        }
+        return _leaderMedal;
+    }
+
+    private static Image? MedalImage(GameObject medal) =>
+        medal.GetComponent<Image>() ?? medal.GetComponentInChildren<Image>(true);
+
+    private static bool SetMedalSprite(GameObject medal, Sprite sprite)
+    {
+        var image = MedalImage(medal);
+        if (image == null) return false;
+        image.sprite = sprite;
+        image.color = Color.white; // the game may tint its medal images; ours carries its own colours
+        return true;
+    }
+
+    private static Transform? FindLeaderMedal(Transform cell)
+    {
+        foreach (var t in cell.GetComponentsInChildren<Transform>(true))
+            if (t.name.EndsWith(LeaderMedalSuffix, StringComparison.Ordinal)) return t;
+        return null;
+    }
+
+    /// <summary>
+    /// The L medal in the Taken column: on every shown row with the most knockouts taken (all of them on a tie, like the
+    /// game's own medals), none while that is 0.
+    /// </summary>
+    private static void UpdateLeaderMedals()
+    {
+        int max = 0;
+        foreach (var row in Rows.Values)
+            if (Shown(row)) max = Mathf.Max(max, row.Taken);
+        foreach (var row in Rows.Values)
+        {
+            if (row.TakenMedal == null) continue;
+            bool on = max > 0 && Shown(row) && row.Taken == max;
+            if (row.TakenMedal.activeSelf != on) row.TakenMedal.SetActive(on);
+        }
+
+        static bool Shown(Row r) => r.Alive && r.Guid != 0 && r.Entry.gameObject.activeSelf;
+    }
+
     private static bool IsOurs(string name) => Array.Exists(Columns, c => c.Cell == name || c.Header == name);
 
     /// <summary>
@@ -710,7 +799,8 @@ internal static partial class ScoreboardColumns
             DebugKey(row.Guid, ref key);
             key ??= PlayerIdentity.Resolve(row.Guid).Key;
         }
-        SetCell(row.Texts[TakenColumn], Taken(Plugin.Tracker.Match, key, local).ToString(), false);
+        row.Taken = Taken(Plugin.Tracker.Match, key, local);
+        SetCell(row.Texts[TakenColumn], row.Taken.ToString(), false);
         SetCell(row.Texts[VsYouColumn], VsYou(key, local, out bool big), big);
     }
 

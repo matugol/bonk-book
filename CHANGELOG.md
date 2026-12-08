@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0
+
+- On the tab scoreboard, whoever has been knocked out the most gets a medal like in other columns (though it's an **L** medal).
+- While you hold **K** to peek, a **Tab** key shows next to the Lobby and Rivals tabs, as a reminder that tab switches between them.
+
 ## 0.8.6
 
 - Hold **K** to peek: the menu shows while you hold the key and you can keep moving, looking around and swinging. A quick tap still opens it as before.

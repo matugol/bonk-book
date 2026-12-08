@@ -139,6 +139,7 @@ internal sealed class NativeStatsMenu
     }
 
     private readonly List<Tab> _tabs = new();
+    private GameObject? _tabKeyHint; // "Tab" keycap next to the tabs, shown only during a peek (the only way to switch then)
 
     private readonly List<(Image Bg, TMP_Text Label)> _rangeButtons = new();
 
@@ -258,6 +259,8 @@ internal sealed class NativeStatsMenu
         if (!_visible) return;
         _group.blocksRaycasts = on;
         _group.interactable = on;
+        if (_tabKeyHint != null) _tabKeyHint.SetActive(!on);
+        _footer.gameObject.SetActive(on); // "K or Esc to close" is wrong during a peek (releasing K closes it)
     }
 
     public void Close()
@@ -730,6 +733,7 @@ internal sealed class NativeStatsMenu
     {
         var t = _theme;
         float x = RightX + 40f;
+        float visible = 72f;
         for (int i = 0; i < TabNames.Length; i++)
         {
             int index = i;
@@ -790,7 +794,30 @@ internal sealed class NativeStatsMenu
 
             Hook(button, () => SelectTab(index));
             _tabs.Add(tab);
+            visible = size.y - covered;
         }
+        BuildTabKeyHint(x, visible);
+    }
+
+    /// <summary>
+    /// A keycap reading "Tab" right of the last tab, centred on the part of the tabs above the panel. Shown only during a
+    /// peek (see SetInteractive): the menu can't be clicked then, so Tab is the way to switch.
+    /// </summary>
+    private void BuildTabKeyHint(float x, float visible)
+    {
+        var t = _theme;
+        const float w = 86f, h = 48f, edge = 5f;
+        var key = UiKit.Rect("Tab key hint", _frame);
+        key.At(x + 6f, PanelY - visible / 2f - h / 2f - 4f, w, h);
+        // Darker bottom edge under a lighter cap, like a keyboard key.
+        var shadow = UiKit.Image(key, "Edge", new SpriteStyle(UiKit.RoundedSprite, NativeTheme.Rgb(0xB8A888)));
+        shadow.rectTransform.Fill();
+        var cap = UiKit.Image(key, "Cap", new SpriteStyle(UiKit.RoundedSprite, t.Panel.Color));
+        cap.rectTransform.Fill(0f, 0f, 0f, edge);
+        var label = UiKit.Text(cap.transform, "Label", "Tab", t.TabLabel.With(size: 26f), TextAlignmentOptions.Center, 14f);
+        label.rectTransform.Fill(6f, 0f, 6f, 2f);
+        key.gameObject.SetActive(false);
+        _tabKeyHint = key.gameObject;
     }
 
     /// <summary>
