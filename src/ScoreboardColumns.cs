@@ -134,6 +134,7 @@ internal static partial class ScoreboardColumns
             var row = GetOrCreateRow(entry);
             if (row == null) return;
             row.Guid = playerGuid;
+            SyncShown(row);
             SetCells(row);
             UpdateLeaderMedals();
         }
@@ -158,7 +159,7 @@ internal static partial class ScoreboardColumns
             bool needsLayout = false;
             foreach (var row in Rows.Values)
             {
-                if (!row.Alive || !row.Entry.gameObject.activeInHierarchy) continue;
+                if (!row.Alive || !row.Entry.gameObject.activeInHierarchy || !Shown(row)) continue;
                 if (!HeaderDoneFor.Contains(ParentId(row.Entry))) { needsLayout = true; break; }
             }
             foreach (var h in Headers)
@@ -172,7 +173,7 @@ internal static partial class ScoreboardColumns
                 {
                     var row = kv.Value;
                     if (!row.Alive) { DeadRows.Add(kv.Key); continue; }
-                    if (!row.Entry.gameObject.activeInHierarchy) continue;
+                    if (!row.Entry.gameObject.activeInHierarchy || !Shown(row)) continue; // hidden: no header either
                     EnsureHeader(row);
                     if (_disabled) return;
                 }
@@ -248,6 +249,7 @@ internal static partial class ScoreboardColumns
             {
                 clone = UnityEngine.Object.Instantiate(source.gameObject, Staging, false);
                 UiKit.StripGameComponents(clone);
+                clone.SetActive(false); // shown (and the row widened for it) by SyncShown
                 clone.transform.SetParent(source.parent, false);
                 clone.name = Columns[i].Cell;
                 added++;
@@ -298,31 +300,52 @@ internal static partial class ScoreboardColumns
             row.Texts[i] = text;
         }
 
-        Widen(row, added);
-        foreach (var cell in row.Cells) cell.SetActive(true);
+        SyncShown(row);
 
         Rows[id] = row;
         Plugin.Log.LogDebug($"Scoreboard: added {added} of {Columns.Length} columns to row {entry.name} " +
-                            $"(after '{source.name}' in '{source.parent!.name}', widened by {row.Widened:0})");
+                            $"(after '{source.name}' in '{source.parent!.name}', " +
+                            (Shown(row) ? $"widened by {row.Widened:0})" : "hidden: the game hides its knockouts column here)"));
         return row;
     }
 
+    /// <summary>The added cells are shown, i.e. the game shows its knockouts column in this row.</summary>
+    private static bool Shown(Row row) => row.Cells[0] != null && row.Cells[0].activeSelf;
+
     /// <summary>
-    /// Make room for the new cells: grow the stats group's fixed preferred width by one cell per column and shrink the
-    /// stretched info background (which is sized to end where the stats begin) by the same amount. Only the
-    /// <paramref name="added"/> new cells widen the row; reused ones were widened when they were made. All of it is
-    /// recorded, so <see cref="Unwiden"/> undoes it.
+    /// The added cells follow the game's knockouts cell: shown only while it is. The Teams scoreboard's rows keep their
+    /// stats cells (knockouts included) hidden and show only score and ping, so there the added columns are hidden too
+    /// and the row keeps its own width.
     /// </summary>
-    private static void Widen(Row row, int added)
+    private static void SyncShown(Row row)
+    {
+        bool show = row.Source.gameObject.activeSelf;
+        int change = 0;
+        foreach (var cell in row.Cells) if (cell.activeSelf != show) change++;
+        if (change == 0 && (!show || row.Widened > 0f)) return;
+        Widen(row, show ? change : -change);
+        foreach (var cell in row.Cells) cell.SetActive(show);
+    }
+
+    /// <summary>
+    /// Make room for shown cells (<paramref name="delta"/> &gt; 0) or give it back (&lt; 0): grow the stats group's
+    /// fixed preferred width by one cell per column and shrink the stretched info background (which is sized to end
+    /// where the stats begin) by the same amount. Cells that are already shown were widened for when they were shown.
+    /// All of it is recorded, so <see cref="Unwiden"/> undoes it.
+    /// </summary>
+    private static void Widen(Row row, int delta)
     {
         var stats = row.Source.parent as RectTransform;
         if (stats == null) return;
         float w = row.Source.rect.width > 1f ? row.Source.rect.width : row.Source.sizeDelta.x;
         if (stats.TryGetComponent<HorizontalLayoutGroup>(out var group)) w += group.spacing;
         if (w <= 1f) return;
+        int shownAfter = 0;
+        foreach (var cell in row.Cells) if (cell.activeSelf) shownAfter++;
+        shownAfter += delta;
         row.ColumnWidth = w;
-        row.Widened = w * Columns.Length;
-        float grow = w * added;
+        row.Widened = w * shownAfter;
+        float grow = w * delta;
 
         if (stats.TryGetComponent<LayoutElement>(out var le) && le.preferredWidth > 0f)
         {
@@ -671,15 +694,15 @@ internal static partial class ScoreboardColumns
     {
         int max = 0;
         foreach (var row in Rows.Values)
-            if (Shown(row)) max = Mathf.Max(max, row.Taken);
+            if (Counts(row)) max = Mathf.Max(max, row.Taken);
         foreach (var row in Rows.Values)
         {
             if (row.TakenMedal == null) continue;
-            bool on = max > 0 && Shown(row) && row.Taken == max;
+            bool on = max > 0 && Counts(row) && row.Taken == max;
             if (row.TakenMedal.activeSelf != on) row.TakenMedal.SetActive(on);
         }
 
-        static bool Shown(Row r) => r.Alive && r.Guid != 0 && r.Entry.gameObject.activeSelf;
+        static bool Counts(Row r) => r.Alive && r.Guid != 0 && r.Entry.gameObject.activeSelf && Shown(r);
     }
 
     private static bool IsOurs(string name) => Array.Exists(Columns, c => c.Cell == name || c.Header == name);

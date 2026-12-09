@@ -778,20 +778,37 @@ internal static class ShowcaseScoreboard
         ("Seven",      355, 0, 6,  9, 143, StrokesUnderParType.Par,     0f,   71.0f,  5),
     };
 
+    /// <summary>Teams shot: who is on the red team (the rest are blue). Name null = you.</summary>
+    private static readonly string?[] RedTeam = { null, "Infernus", "Abrams" };
+
     private static readonly List<CourseManager.PlayerState> States = new();
     private static CourseManager.PlayerState _local;
+    private static bool _patched;
+    private static bool _teams;
+    private static int _redScore, _blueScore;
 
     public static bool Active { get; private set; }
 
+    /// <summary>
+    /// Hands the game's scoreboard the showcase lobby and the game mode (MatchSetupMenu.CurrentGameMode, read by
+    /// Scoreboard.Refresh): free-for-all, or with <paramref name="teams"/> Teams and the two team scores (sums of the
+    /// players').
+    /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static void Begin(Harmony harmony, StatsView match)
+    public static void Begin(Harmony harmony, StatsView match, bool teams = false)
     {
         var own = CourseManager.GetLocalPlayerState();
         States.Clear();
+        _teams = teams;
+        _redScore = _blueScore = 0;
         for (int i = 0; i < Standings.Length; i++)
         {
             var r = Standings[i];
-            var s = r.Name == null ? own : new CourseManager.PlayerState(GuidBase + (ulong)i, i + 1, true, false, false, Team.None, 0);
+            var team = !teams ? Team.None : Array.IndexOf(RedTeam, r.Name) >= 0 ? Team.Red : Team.Blue;
+            var s = r.Name == null ? own : new CourseManager.PlayerState(GuidBase + (ulong)i, i + 1, true, false, false, team, 0);
+            s.team = team;
+            if (team == Team.Red) _redScore += r.Score;
+            else if (team == Team.Blue) _blueScore += r.Score;
             s.courseScore = r.Score;
             s.wins = r.Wins;
             s.finishes = r.Finished;
@@ -814,11 +831,32 @@ internal static class ShowcaseScoreboard
             }
             States.Add(s);
         }
-        harmony.Patch(AccessTools.Method(typeof(CourseManager), nameof(CourseManager.GetSortedPlayerStatesInternal)),
-            postfix: new HarmonyMethod(typeof(ShowcaseScoreboard), nameof(AfterSortedStates)));
-        harmony.Patch(AccessTools.Method(typeof(CourseManager), nameof(CourseManager.GetLocalPlayerState)),
-            postfix: new HarmonyMethod(typeof(ShowcaseScoreboard), nameof(AfterLocalState)));
+        if (!_patched)
+        {
+            _patched = true;
+            harmony.Patch(AccessTools.Method(typeof(CourseManager), nameof(CourseManager.GetSortedPlayerStatesInternal)),
+                postfix: new HarmonyMethod(typeof(ShowcaseScoreboard), nameof(AfterSortedStates)));
+            harmony.Patch(AccessTools.Method(typeof(CourseManager), nameof(CourseManager.GetLocalPlayerState)),
+                postfix: new HarmonyMethod(typeof(ShowcaseScoreboard), nameof(AfterLocalState)));
+            harmony.Patch(AccessTools.PropertyGetter(typeof(MatchSetupMenu), nameof(MatchSetupMenu.CurrentGameMode)),
+                postfix: new HarmonyMethod(typeof(ShowcaseScoreboard), nameof(AfterGameMode)));
+            harmony.Patch(AccessTools.Method(typeof(Scoreboard), nameof(Scoreboard.UpdateTeamScores)),
+                postfix: new HarmonyMethod(typeof(ShowcaseScoreboard), nameof(AfterTeamScores)));
+        }
         Active = true;
+    }
+
+    private static void AfterGameMode(ref GameMode __result)
+    {
+        // Both ways: the game keeps the last lobby's mode (a Teams lobby would leave the free-for-all shot empty).
+        if (Active) __result = _teams ? GameMode.Teams : GameMode.FreeForAll;
+    }
+
+    private static void AfterTeamScores(Scoreboard __instance)
+    {
+        if (!Active || !_teams) return;
+        __instance.redTeamScore.text = _redScore.ToString();
+        __instance.blueTeamScore.text = _blueScore.ToString();
     }
 
     public static void End() => Active = false;
@@ -860,8 +898,9 @@ internal static class ShowcaseScoreboard
         int ping = Standings[guid - GuidBase].Ping;
         entry.name.text = hero;
         if (DebugTools.Avatars.TryGetValue(hero, out var icon)) entry.playerIcon.sprite = icon;
-        entry.ping.text = ping.ToString();
-        entry.pingIcon.sprite = entry.pingIcons[Mathf.Min(ping / entry.pingQualityInterval, entry.pingIcons.Length - 1)];
+        if (entry.ping != null) entry.ping.text = ping.ToString();
+        if (entry.pingIcon != null && entry.pingIcons is { Length: > 0 } icons && entry.pingQualityInterval > 0)
+            entry.pingIcon.sprite = icons[Mathf.Min(ping / entry.pingQualityInterval, icons.Length - 1)];
     }
 
     public static void KeyOf(ulong guid, ref string? key)
@@ -1309,6 +1348,16 @@ internal sealed class AutoScreenshots : MonoBehaviour
             yield return new WaitForEndOfFrame();
             Capture("scoreboard");
             Step("hide scoreboard", () => ShowScoreboard(false));
+            yield return new WaitForSecondsRealtime(0.5f);
+        }
+        // The same lobby in the Teams game mode (red: you, Infernus, Abrams; blue: the others). Not a README shot.
+        if (Step("scoreboard: teams", () => ShowcaseScoreboard.Begin(_harmony, Plugin.Tracker.Match, teams: true))
+            && Step("show scoreboard (teams)", () => ShowScoreboard(true)))
+        {
+            yield return new WaitForSecondsRealtime(1.5f);
+            yield return new WaitForEndOfFrame();
+            Capture("scoreboard-teams");
+            Step("hide scoreboard (teams)", () => ShowScoreboard(false));
             yield return new WaitForSecondsRealtime(0.5f);
         }
         Step("worldspace icons", () => ShowWorldspaceIcons(true));

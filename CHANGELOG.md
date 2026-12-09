@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1
+
+- Fixed knockouts taken column appearing in scoreboard in teams mode (and compressing the table).
+
 ## 0.9.0
 
 - On the tab scoreboard, whoever has been knocked out the most gets a medal like in other columns (though it's an **L** medal).
